@@ -16,7 +16,6 @@
 
 const ENC = new TextEncoder();
 const NIVEIS = ['sem_acesso', 'operador', 'gestao', 'adm'];
-const SUPERVISORES = ['victor.simoes@gruporgbrasil.com', 'leonardo.costa@gruporgbrasil.com', 'plicila.silva@gruporgbrasil.com', 'supervisor.teste@gruporgbrasil.com', 'teste@gruporgbrasil.com'];
 const SENHAS_PADRAO_CONHECIDAS = ['rg@2026', 'admin123'];
 const MAX_FALHAS = 5;
 const BLOQUEIO_MS = 15 * 60 * 1000;

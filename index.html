@@ -4289,6 +4289,7 @@ function exportarIncidenciasExcel() {
 // ══════════════════════════════════════
 async function initSystem() {
   try {
+    if (await _authModo()) { showPage('login'); return; }   // modo Worker: sem leitura anônima e SEM semear contas com senha padrão
     // Buscar TODOS os emails existentes na collection users de uma vez.
     // Proteção idempotente: nunca criar usuário se o email já existe,
     // independente de quantas vezes initSystem() for executado.
@@ -4483,11 +4484,70 @@ async function _sincronizarAuthSeAtivado(email, senha, origem, docId) {
   }
 }
 
+// ══════════════════════════════════════════════════════════════════════════
+// LOGIN VIA WORKER (identidade por vínculo) — ver DIAGNOSTICO_SEGURANCA.md
+// Só atua quando o Worker responde /api/auth/modo = "worker". Em QUALQUER outro caso
+// (Worker sem a flag, 404, rede, token recusado) o login continua EXATAMENTE como antes.
+// A senha trafega só por HTTPS até o próprio Worker e fica em memória (nunca em storage/Firestore).
+// ══════════════════════════════════════════════════════════════════════════
+let _authModoCache = null, _authSessaoWorker = false, _authSenhaSessao = null, _authLegadoOk = true;
+async function _authPost(rota, corpo, comToken) {
+  try {
+    const h = { 'Content-Type': 'application/json' };
+    if (comToken) { const t = await auth.currentUser.getIdToken(); h['Authorization'] = 'Bearer ' + t; }
+    const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+    const r = await fetch(rota, { method: 'POST', headers: h, body: JSON.stringify(corpo || {}), signal: ctl.signal, cache: 'no-store' });
+    clearTimeout(to);
+    let j = null; try { j = await r.json(); } catch (e) { j = null; }
+    return { status: r.status, json: j };
+  } catch (e) { return null; }
+}
+async function _authModo() {
+  if (_authModoCache !== null) return _authModoCache;
+  let pm = null, pl = null;
+  try { pm = localStorage.getItem('rg_auth_modo'); pl = localStorage.getItem('rg_auth_legado'); } catch (e) {}
+  try {
+    const r = await fetch('/api/auth/modo', { cache: 'no-store' });
+    const j = r.ok ? await r.json() : null;
+    if (j && j.ok) {
+      _authModoCache = (j.modo === 'worker'); _authLegadoOk = (j.legado !== false);
+      try { localStorage.setItem('rg_auth_modo', j.modo); localStorage.setItem('rg_auth_legado', _authLegadoOk ? '1' : '0'); } catch (e) {}
+      return _authModoCache;
+    }
+  } catch (e) {}
+  // Worker inalcançável (não guarda em cache): se já foi visto em modo worker SEM senhas legadas, o login legado não existe mais.
+  if (pm === 'worker' && pl === '0') { _authLegadoOk = false; return true; }
+  _authLegadoOk = true; return false;
+}
+// true = tratou o login (sucesso ou erro já exibido); false = seguir com o login legado.
+async function _loginViaWorker(email, pass) {
+  if (!auth || !(await _authModo())) return false;
+  const r = await _authPost('/api/auth/login', { email, senha: pass }, false);
+  const err = document.getElementById('login-error');
+  const indisp = () => { if (_authLegadoOk) return false; err.textContent = 'Serviço de autenticação indisponível no momento. Tente novamente em alguns minutos.'; err.style.display = 'block'; return true; };
+  if (!r || !r.json) return indisp();
+  if (r.status === 401) { err.textContent = 'E-mail ou senha incorretos.'; err.style.display = 'block'; return true; }
+  if (r.status === 403 && r.json.error === 'account_disabled') { err.textContent = 'Conta desativada. Entre em contato com o administrador.'; err.style.display = 'block'; return true; }
+  if (r.status === 403) { err.textContent = 'Acesso bloqueado. Entre em contato com o administrador.'; err.style.display = 'block'; return true; }
+  if (r.status === 429) { err.textContent = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'; err.style.display = 'block'; return true; }
+  if (r.status !== 200 || !r.json.ok || !r.json.customToken || !r.json.user) return indisp();   // 503 disabled, 5xx…
+  try {
+    await auth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+    await auth.signInWithCustomToken(r.json.customToken);
+  } catch (e) { console.warn('[Auth] custom token recusado:', e && e.code); return indisp(); }
+  currentUser = Object.assign({}, r.json.user, { id: r.json.user.id || r.json.docId });
+  if (r.json.origem === 'postos' && !currentUser.role) currentUser.role = 'posto';
+  _authSessaoWorker = true; _authSenhaSessao = pass;
+  if (r.json.mustChangePassword) { currentUser.mustChangePassword = true; showPage('change-password'); return true; }
+  startApp(); return true;
+}
+
 async function doLogin() {
   const email = document.getElementById('login-email').value.trim();
   const pass = document.getElementById('login-pass').value;
   document.getElementById('login-error').style.display = 'none';
   try {
+    if (await _loginViaWorker(email, pass)) return;
     // Check users first
     const snap = await db.collection('users').where('email','==',email).where('password','==',pass).get();
     if (!snap.empty) {
@@ -4523,6 +4583,14 @@ async function doChangePassword() {
   if (valErr) { err.textContent = valErr; err.style.display = 'block'; return; }
   if (nova !== conf) { err.textContent = 'As senhas não coincidem.'; err.style.display = 'block'; return; }
   try {
+    if (_authSessaoWorker) {
+      const r = await _authPost('/api/auth/change-password', { senhaAtual: _authSenhaSessao, senhaNova: nova }, true);
+      if (r && r.status === 200 && r.json && r.json.ok) {
+        _authSenhaSessao = nova; currentUser.mustChangePassword = false;
+        toast('Senha alterada com sucesso!', 'ok'); startApp(); return;
+      }
+      err.textContent = (r && r.json && r.json.message) || 'Erro ao salvar. Tente novamente.'; err.style.display = 'block'; return;
+    }
     const senhaAntiga = currentUser.password;
     await db.collection('users').doc(currentUser.id).update({ password: nova, mustChangePassword: false });
     currentUser.password = nova; currentUser.mustChangePassword = false;
@@ -4557,6 +4625,11 @@ async function doEsqueciSenha() {
   err.style.display = 'none';
   if (!email) { err.textContent = 'Digite seu e-mail.'; err.style.display = 'block'; return; }
   try {
+    if (await _authModo()) {   // Worker: resposta sempre genérica (não revela se o e-mail existe)
+      await _authPost('/api/auth/forgot', { email }, false);
+      showPage('login'); document.getElementById('login-email').value = email;
+      toast('Se o e-mail estiver cadastrado, a solicitação foi enviada ao administrador.', 'ok'); return;
+    }
     const snap = await db.collection('users').where('email','==',email).get();
     if (snap.empty) { err.textContent = 'E-mail não encontrado.'; err.style.display = 'block'; return; }
     const user = snap.docs[0].data();
@@ -4573,6 +4646,13 @@ async function doEsqueciSenha() {
 
 async function resetarSenha(userId, reqId) {
   try {
+    if (_authSessaoWorker) {   // senha temporária ALEATÓRIA gerada no servidor, exibida uma única vez
+      const r = await _authPost('/api/auth/admin-reset', { userId, requestId: reqId, origem: 'users' }, true);
+      if (!r || r.status !== 200 || !r.json || !r.json.ok) { toast('Erro ao resetar senha' + (r && r.status === 403 ? ' (sem permissão)' : ''), 'err'); return; }
+      window.prompt('Senha TEMPORÁRIA (copie e passe ao colaborador; não será exibida novamente). Ele será obrigado a trocá-la no primeiro acesso:', r.json.senhaTemporaria || '');
+      toast('Senha redefinida! O colaborador deverá criar uma nova senha.', 'ok');
+      renderAdmDashboardExtras(); return;
+    }
     await db.collection('users').doc(userId).update({ password: SENHA_PADRAO, mustChangePassword: true });
     await db.collection('reset_requests').doc(reqId).update({ status: 'concluido', resolvedAt: new Date().toISOString() });
     toast('Senha resetada! O colaborador deverá criar uma nova senha.', 'ok');
@@ -4615,7 +4695,7 @@ async function doLogout() {
   if (unsubPontos) unsubPontos();
   if (unsubIndevidos) unsubIndevidos();
   lzEncerrar();
-  currentUser = null; allUsers = []; allTasks = [];
+  currentUser = null; allUsers = []; allTasks = []; _authSessaoWorker = false; _authSenhaSessao = null;
   _readyUsers = false; _readyTasks = false; _readyPostos = false;
   _indevidosTab = 'painel'; _indFiltroPosto = ''; _indFiltroServico = ''; _indPagina = 1;
   _indevidosTab = 'painel'; _indevidosMesesSel = []; _indevidosMesesComDados = []; allIndevidos = []; _indevidosUltimoImport = ''; _indFiltroPosto = ''; _indFiltroServico = ''; _indPagina = 1;
@@ -5282,7 +5362,11 @@ async function saveCollab() {
   try {
     if (userId) {
       // Redefinição de senha (ADM redefinindo senha de colaborador existente) — exige confirmação e fica registrada
-      if (pass) {
+      if (pass && _authSessaoWorker) {
+        if (!confirm(`Confirma a redefinição da senha de ${name}?`)) return;
+        const rr = await _authPost('/api/auth/admin-reset', { userId, senha: pass, origem: 'users' }, true);
+        if (!rr || rr.status !== 200 || !rr.json || !rr.json.ok) { toast((rr && rr.json && rr.json.message) || 'Não foi possível redefinir a senha', 'err'); return; }
+      } else if (pass) {
         if (!confirm(`Confirma a redefinição da senha de ${name}?`)) return;
         try {
           const refLog = db.collection('redefinicoes_senha').doc();
@@ -5294,13 +5378,18 @@ async function saveCollab() {
         } catch(e) { console.error('Falha ao registrar auditoria de redefinição de senha', e); }
       }
       const dados = { name, email, cargo, horarioInicio: horarioInicio||'08:00', horarioFim: horarioFim||'17:00', matriculaBR };
-      if (pass) dados.password = pass;
+      if (pass && !_authSessaoWorker) dados.password = pass;
       await db.collection('users').doc(userId).update(dados);
       closeModal('modal-collab');
       toast(pass ? 'Colaborador atualizado e senha redefinida!' : 'Colaborador atualizado!', 'ok');
     } else {
       if (!pass) { toast('Defina uma senha para o novo colaborador', 'err'); return; }
       if (allUsers.find(u => u.email === email)) { toast('E-mail já cadastrado', 'err'); return; }
+      if (_authSessaoWorker) {   // o Worker cria o doc SEM senha em texto (hash em credenciais) e exige troca no 1º acesso
+        const rc = await _authPost('/api/auth/criar-usuario', { name, email, cargo, horarioInicio: horarioInicio||'08:00', horarioFim: horarioFim||'17:00', matriculaBR, senha: pass }, true);
+        if (!rc || rc.status !== 200 || !rc.json || !rc.json.ok) { toast((rc && rc.status === 409) ? 'E-mail já cadastrado' : ((rc && rc.json && rc.json.message) || 'Erro ao salvar'), 'err'); return; }
+        closeModal('modal-collab'); toast('Colaborador cadastrado!', 'ok'); return;
+      }
       const ref = db.collection('users').doc();
       await ref.set({
         id: ref.id, name, email, password: pass, role: 'collaborator', cargo,

@@ -1,0 +1,5 @@
+worker.js
+worker-auth.js
+worker-identidade.js
+wrangler.toml
+.assetsignore

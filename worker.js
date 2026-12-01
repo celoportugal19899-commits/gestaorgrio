@@ -3,7 +3,8 @@
 // interceptada abaixo continua sendo entregue por env.ATIVOS.fetch(request),
 // exatamente como antes desta alteração.
 
-import { tratarRotasAuth, identidadeDaRequisicao, autorizarModulo } from './worker-auth.js';
+import { tratarRotasAuth, autorizarModulo } from './worker-auth.js';
+import { tratarRotasIdentidade, identidadeDaRequisicao } from './worker-identidade.js'; // identidade por vínculo (auth_links)
 
 const ORIGEM_PERMITIDA = 'https://gestaorgrio.celoportugal19899.workers.dev';
 
@@ -109,12 +110,20 @@ async function exigirAutenticacao(request, env) {
 // Escrita em "central-conhecimento": nível ≥ gestão; sem matriz → legado (admin ou Plicila).
 // Leitura: qualquer autenticado (postos inclusive) salvo matriz que negue.
 // Qualquer outro módulo: só usuários (não postos) escrevem; leitura para autenticados.
+const SUPERVISORES_INVENTARIO = ['victor.simoes@gruporgbrasil.com', 'leonardo.costa@gruporgbrasil.com', 'supervisor.teste@gruporgbrasil.com', 'teste@gruporgbrasil.com']; // = função supervisor() das regras
 async function podeAcessarArquivo(env, user, moduloPath, acao) {
   if (acao === 'escrever' && user.origem !== 'users') return false;
-  // Apresentações & PDCA: leitura, escrita e exclusão SOMENTE admin (mesmo critério adminLegado() das regras do Firestore).
-  // Postos e usuários não-admin recebem 403. Os demais módulos seguem exatamente como antes.
   if (moduloPath === 'apresentacoes-pdca') {
     return user.origem === 'users' && !!user.usuario && user.usuario.role === 'admin';
+  }
+  if (moduloPath === 'inventario') {
+    // Espelha as regras do Firestore (invLeitura/invEscrita): só usuários ativos, nunca Jovem Aprendiz nem posto;
+    // escrita = admin ou supervisor (SUPERVISORES_INVENTARIO) E nível da matriz (quando governado).
+    if (user.origem !== 'users' || !user.usuario || user.usuario.ativo === false) return false;
+    if (/jovem\s+aprendiz/i.test(String(user.usuario.cargo || ''))) return false;
+    if (acao !== 'escrever') return autorizarModulo(env, { uid: user.uid }, 'inventario', 1, true);
+    const gestor = user.usuario.role === 'admin' || SUPERVISORES_INVENTARIO.includes(String(user.email || '').toLowerCase());
+    return gestor && autorizarModulo(env, { uid: user.uid }, 'inventario', 2, true);
   }
   if (moduloPath === 'central-conhecimento') {
     const legadoGestao = user.origem === 'users' && (user.usuario.role === 'admin' || user.email === 'plicila.silva@gruporgbrasil.com');
@@ -558,6 +567,8 @@ export default {
     const path = url.pathname;
 
     // Autenticação / credenciais / migração (worker-auth.js)
+    const rId = await tratarRotasIdentidade(request, env, { origem: ORIGEM_PERMITIDA });
+    if (rId) return rId;
     const rAuth = await tratarRotasAuth(request, env, { origem: ORIGEM_PERMITIDA });
     if (rAuth) return rAuth;
 
