@@ -12,6 +12,6 @@ bucket_name = "gestaorgrio-arquivos"
 
 [vars]
 FIREBASE_API_KEY = "AIzaSyC3F8aY20GsNGSUOtISVhZiyTL08MSarnE"
-LOGIN_WORKER_ATIVO = "0"
-LOGIN_WORKER_PILOTO = ""
+LOGIN_WORKER_ATIVO = "1"
+LOGIN_WORKER_PILOTO = "admin@gestaorgrio.com"
 SENHAS_LEGADAS_REMOVIDAS = "0"

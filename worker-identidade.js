@@ -57,6 +57,10 @@ const ID_OK = /^[A-Za-z0-9_-]{1,128}$/;
 // Login por Worker liga com LOGIN_WORKER_ATIVO=1. LOGIN_WORKER_PILOTO="a@x.com,b@y.com" restringe a ativação a esses e-mails
 // (os demais recebem 503 'disabled' e seguem no login legado) — usado na fase piloto. Vazio/ausente = todos.
 export function senhasLegadasRemovidas(env) { return env.SENHAS_LEGADAS_REMOVIDAS === '1'; }
+// Enquanto as senhas legadas NÃO foram removidas (fase de transição), toda senha definida pelo Worker é ESPELHADA no texto legado do cadastro,
+// para que quem ainda usa o login antigo (fora do piloto) nunca fique sem acesso. Sem `senhaAlteradaEm`, o texto legado continua valendo no Worker.
+const espelharLegado = env => !senhasLegadasRemovidas(env);
+const marcaTroca = env => (espelharLegado(env) ? {} : { senhaAlteradaEm: new Date().toISOString() });
 export function loginWorkerPermitido(env, email) {
   if (env.LOGIN_WORKER_ATIVO !== '1') return false;
   if (senhasLegadasRemovidas(env)) return true;      // sem senha legada não existe "login legado": o piloto deixa de valer
@@ -229,7 +233,8 @@ async function trocarSenha(request, env, base) {
   const r = await senhaLegadaConfere(env, cand, b.senhaAtual);
   if (!r.ok) return resp(request, 401, { ok: false, error: 'invalid_credentials' }, base);
   const novo = await hashSenha(env, b.senhaNova);
-  await fsMerge(env, 'credenciais/' + uidCred(ident.origem, ident.uid), Object.assign({ origem: ident.origem, email: ident.email || '' }, novo, { mustChange: false, falhas: 0, bloqueadoAte: null, senhaAlteradaEm: new Date().toISOString() }));
+  await fsMerge(env, 'credenciais/' + uidCred(ident.origem, ident.uid), Object.assign({ origem: ident.origem, email: ident.email || '' }, novo, { mustChange: false, falhas: 0, bloqueadoAte: null }, marcaTroca(env)));
+  if (espelharLegado(env)) await fsMerge(env, (ident.origem === 'postos' ? 'postos/' : 'users/') + ident.uid, { password: b.senhaNova });
   if (ident.origem === 'users') await fsMerge(env, 'users/' + ident.uid, { mustChangePassword: false });
   const revogados = await revogarVinculos(env, ident.uid, 'senha_alterada', ident.authUid); // derruba as OUTRAS sessões
   return resp(request, 200, { ok: true, sessoesEncerradas: revogados }, base);
@@ -258,7 +263,8 @@ async function adminReset(request, env, base) {
   if (senha) { const e = validarSenhaForte(senha); if (e) return resp(request, 400, { ok: false, error: 'weak_password', message: e }, base); }
   else { senha = senhaTemporaria(); gerada = true; }
   const novo = await hashSenha(env, senha);
-  await fsMerge(env, 'credenciais/' + uidCred(alvoPosto ? 'postos' : 'users', b.userId), Object.assign({ origem: alvoPosto ? 'postos' : 'users', email: alvo.email || '' }, novo, { mustChange: !alvoPosto, falhas: 0, bloqueadoAte: null, senhaAlteradaEm: new Date().toISOString() }));
+  await fsMerge(env, 'credenciais/' + uidCred(alvoPosto ? 'postos' : 'users', b.userId), Object.assign({ origem: alvoPosto ? 'postos' : 'users', email: alvo.email || '' }, novo, { mustChange: !alvoPosto, falhas: 0, bloqueadoAte: null }, marcaTroca(env)));
+  if (espelharLegado(env)) await fsMerge(env, (alvoPosto ? 'postos/' : 'users/') + b.userId, { password: senha });
   if (!alvoPosto) await fsMerge(env, 'users/' + b.userId, { mustChangePassword: true });
   const encerradas = await revogarVinculos(env, b.userId, 'senha_alterada', null);
   const agora = new Date().toISOString();
@@ -285,9 +291,9 @@ async function criarUsuario(request, env, base) {
   const campos = { name: nome, email, role: 'collaborator', cargo: String(b.cargo || '').slice(0, 80), horarioInicio: String(b.horarioInicio || '08:00'), horarioFim: String(b.horarioFim || '17:00'),
     matriculaBR: String(b.matriculaBR || '').slice(0, 40), emCurso: false, ativo: true, mustChangePassword: true, createdAt: new Date().toISOString() };
   const criado = await fsCriar(env, 'users', campos);
-  await fsMerge(env, 'users/' + criado.__id, { id: criado.__id });
+  await fsMerge(env, 'users/' + criado.__id, Object.assign({ id: criado.__id }, espelharLegado(env) ? { password: senha } : {}));
   const novo = await hashSenha(env, senha);
-  await fsMerge(env, 'credenciais/' + criado.__id, Object.assign({ origem: 'users', email }, novo, { mustChange: true, falhas: 0, senhaAlteradaEm: new Date().toISOString() }));
+  await fsMerge(env, 'credenciais/' + criado.__id, Object.assign({ origem: 'users', email }, novo, { mustChange: true, falhas: 0 }, marcaTroca(env)));
   return resp(request, 200, Object.assign({ ok: true, id: criado.__id }, gerada ? { senhaTemporaria: senha } : {}), base);
 }
 
