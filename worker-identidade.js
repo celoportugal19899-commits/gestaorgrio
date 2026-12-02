@@ -27,7 +27,7 @@
 //   (motivo admin) só é desfeita pelo ADM.
 // ═════════════════════════════════════════════════════════════════════════
 import {
-  fsGet, fsMerge, fsCriar, fsListar, fsConsultaIgual, criarCustomToken, conferirSenha, hashSenha,
+  fsGet, fsMerge, fsCriar, fsListar, CAMPOS_ADMIN, fsConsultaIgual, criarCustomToken, conferirSenha, hashSenha,
   validarSenhaForte, verificarIdToken, autorizarModulo, temCapacidadeServidor
 } from './worker-auth.js';
 
@@ -320,7 +320,7 @@ async function setupVinculos(request, env, base, rota) {
     return resp(request, 401, { ok: false, error: 'unauthorized', motivo, tamanhoSegredo: cfg.length, tamanhoEnviado: rec.length }, base);
   }
   if (rota === 'vinculos') {
-    const [users, postos, links] = await Promise.all([fsListar(env, 'users'), fsListar(env, 'postos'), fsListar(env, 'auth_links')]);
+    const [users, postos, links] = await Promise.all([fsListar(env, 'users', CAMPOS_ADMIN), fsListar(env, 'postos', CAMPOS_ADMIN), fsListar(env, 'auth_links')]);
     const ativos = links.filter(l => l.ativo !== false);
     const comVinculo = new Set(ativos.map(l => l.origem + '/' + l.docId));
     const semVinculo = [...users.map(d => ({ o: 'users', d })), ...postos.map(d => ({ o: 'postos', d }))].filter(x => !comVinculo.has(x.o + '/' + x.d.__id));
@@ -350,7 +350,7 @@ async function verificarContas(request, env, base) {
   if (request.method !== 'GET') return resp(request, 405, { ok: false, error: 'method_not_allowed' }, base);
   const u = new URL(request.url);
   const offset = Math.max(parseInt(u.searchParams.get('offset'), 10) || 0, 0), limite = Math.min(Math.max(parseInt(u.searchParams.get('limite'), 10) || 15, 1), 25);
-  const [users, postos, creds] = await Promise.all([fsListar(env, 'users'), fsListar(env, 'postos'), fsListar(env, 'credenciais')]);
+  const [users, postos, creds] = await Promise.all([fsListar(env, 'users', CAMPOS_ADMIN), fsListar(env, 'postos', CAMPOS_ADMIN), fsListar(env, 'credenciais')]);
   const todos = [...users.map(d => ({ origem: 'users', d })), ...postos.map(d => ({ origem: 'postos', d }))].sort((a, b) => (a.origem + a.d.__id).localeCompare(b.origem + b.d.__id));
   const credPor = new Map(creds.map(c => [c.__id, c]));
   const contagemEmail = {}; todos.forEach(x => { const e = String(x.d.email || '').trim().toLowerCase(); if (e) contagemEmail[e] = (contagemEmail[e] || 0) + 1; });

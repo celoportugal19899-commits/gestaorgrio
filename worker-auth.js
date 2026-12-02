@@ -138,10 +138,13 @@ export async function fsConsultaIgual(env, colecao, campo, valor, limite) {
   const r = await fs(env, 'POST', `${raiz(env)}:runQuery`, { structuredQuery: { from: [{ collectionId: colecao }], where: { fieldFilter: { field: { fieldPath: campo }, op: 'EQUAL', value: paraFs(valor) } }, limit: limite || 5 } });
   return (Array.isArray(r) ? r : []).filter(x => x.document).map(x => docParaObj(x.document));
 }
-export async function fsListar(env, colecao) {
+// campos (opcional): lista só esses campos (máscara do Firestore) — reduz CPU/memória do Worker (erro 1102). [] = só os ids.
+export const CAMPOS_ADMIN = ['password', 'mustChangePassword', 'email', 'name', 'nome', 'role', 'ativo']; // tudo que as rotas /api/setup/* leem de users/postos
+export async function fsListar(env, colecao, campos) {
   const out = []; let tok = '';
+  const mask = Array.isArray(campos) ? (campos.length ? campos : ['__nome_inexistente__']).map(c => 'mask.fieldPaths=' + encodeURIComponent(c)).join('&') + '&' : '';
   do {
-    const r = await fs(env, 'GET', `${raiz(env)}/${colecao}`, null, 'pageSize=200' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''));
+    const r = await fs(env, 'GET', `${raiz(env)}/${colecao}`, null, mask + 'pageSize=200' + (tok ? '&pageToken=' + encodeURIComponent(tok) : ''));
     (r.documents || []).forEach(d => out.push(docParaObj(d)));
     tok = r.nextPageToken || '';
   } while (tok);
@@ -368,16 +371,16 @@ function setupAutorizado(request, env) {
 async function setup(request, env, base, rota) {
   if (!setupAutorizado(request, env)) return resp(request, 401, { ok: false, error: 'unauthorized' }, base);
   const b = (request.method === 'POST' ? await lerJson(request) : null) || {};
-  const [users, postos] = await Promise.all([fsListar(env, 'users'), fsListar(env, 'postos')]);
+  const [users, postos] = await Promise.all([fsListar(env, 'users', CAMPOS_ADMIN), fsListar(env, 'postos', CAMPOS_ADMIN)]);
   const itens = [...users.map(d => ({ origem: 'users', d })), ...postos.map(d => ({ origem: 'postos', d }))];
 
   if (rota === 'status') {
-    const creds = await fsListar(env, 'credenciais'), politica = await fsGet(env, 'controle_acessos_config/politica');
+    const creds = await fsListar(env, 'credenciais', []), politica = await fsGet(env, 'controle_acessos_config/politica');
     const credIds = new Set(creds.map(c => c.__id));
     return resp(request, 200, { ok: true, usuarios: users.length, postos: postos.length,
       comSenhaEmTexto: itens.filter(i => typeof i.d.password === 'string' && i.d.password).length,
       semCredencial: itens.filter(i => !credIds.has(uidDe(i.origem, i.d.__id))).length,
-      credenciais: creds.length, admins: users.filter(u => u.role === 'admin').map(u => ({ id: u.__id, nome: u.name || '', email: u.email || '' })), politicaInicializada: !!politica, principais: politica ? politica.principais : [], backups: (await fsListar(env, '_backup_auth')).length }, base);
+      credenciais: creds.length, admins: users.filter(u => u.role === 'admin').map(u => ({ id: u.__id, nome: u.name || '', email: u.email || '' })), politicaInicializada: !!politica, principais: politica ? politica.principais : [], backups: (await fsListar(env, '_backup_auth', [])).length }, base);
   }
 
   if (rota === 'migrar') {
@@ -385,7 +388,7 @@ async function setup(request, env, base, rota) {
     const dryRun = b.dryRun !== false, limite = Math.min(Math.max(parseInt(b.limite, 10) || 10, 1), 15);
     // Por padrão a migração NÃO força troca de senha (transição sem impacto na operação). A troca é agendada à parte (rota agendar-troca-padrao).
     const forcarPadrao = b.forcarTrocaPadrao === true;
-    const creds = new Set((await fsListar(env, 'credenciais')).map(c => c.__id));
+    const creds = new Set((await fsListar(env, 'credenciais', [])).map(c => c.__id));
     const pend = itens.filter(i => typeof i.d.password === 'string' && i.d.password && !creds.has(uidDe(i.origem, i.d.__id)));
     const semSenha = itens.filter(i => !(typeof i.d.password === 'string' && i.d.password) && !creds.has(uidDe(i.origem, i.d.__id))).map(i => i.origem + '/' + i.d.__id);
     let migrados = 0, padraoForcadas = 0;
