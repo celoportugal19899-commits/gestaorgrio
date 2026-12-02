@@ -381,7 +381,10 @@ async function setup(request, env, base, rota) {
   }
 
   if (rota === 'migrar') {
-    const dryRun = b.dryRun !== false, limite = Math.min(Math.max(parseInt(b.limite, 10) || 20, 1), 40);
+    // Limite por chamada: o Workers (plano gratuito) permite ~50 subrequisições por requisição; cada conta migrada faz 2 gravações.
+    const dryRun = b.dryRun !== false, limite = Math.min(Math.max(parseInt(b.limite, 10) || 10, 1), 15);
+    // Por padrão a migração NÃO força troca de senha (transição sem impacto na operação). A troca é agendada à parte (rota agendar-troca-padrao).
+    const forcarPadrao = b.forcarTrocaPadrao === true;
     const creds = new Set((await fsListar(env, 'credenciais')).map(c => c.__id));
     const pend = itens.filter(i => typeof i.d.password === 'string' && i.d.password && !creds.has(uidDe(i.origem, i.d.__id)));
     const semSenha = itens.filter(i => !(typeof i.d.password === 'string' && i.d.password) && !creds.has(uidDe(i.origem, i.d.__id))).map(i => i.origem + '/' + i.d.__id);
@@ -391,9 +394,10 @@ async function setup(request, env, base, rota) {
         const uid = uidDe(i.origem, i.d.__id), h = await hashSenha(env, i.d.password);
         // backup ANTES de qualquer mudança (permite reverter)
         await fsMerge(env, '_backup_auth/' + i.origem + '__' + i.d.__id, { col: i.origem, id: i.d.__id, password: i.d.password, mustChangePassword: i.d.mustChangePassword === true, salvoEm: new Date().toISOString() });
-        const padrao = SENHAS_PADRAO_CONHECIDAS.includes(i.d.password); // estavam no código-fonte → troca obrigatória
-        await fsMerge(env, 'credenciais/' + uid, Object.assign({ origem: i.origem, email: i.d.email || '' }, h, { mustChange: i.d.mustChangePassword === true || padrao, falhas: 0, migradoEm: new Date().toISOString() }));
-        if (padrao && i.origem === 'users') { await fsMerge(env, 'users/' + i.d.__id, { mustChangePassword: true }); padraoForcadas++; }
+        const padrao = SENHAS_PADRAO_CONHECIDAS.includes(i.d.password); // estavam no código-fonte
+        const forcar = padrao && forcarPadrao;
+        await fsMerge(env, 'credenciais/' + uid, Object.assign({ origem: i.origem, email: i.d.email || '' }, h, { mustChange: i.d.mustChangePassword === true || forcar, falhas: 0, migradoEm: new Date().toISOString() }));
+        if (forcar && i.origem === 'users') { await fsMerge(env, 'users/' + i.d.__id, { mustChangePassword: true }); padraoForcadas++; }
         migrados++;
       }
     }
@@ -415,23 +419,93 @@ async function setup(request, env, base, rota) {
     return resp(request, 200, { ok: true, dryRun, totalPendentes: pend.length, migradosNestaChamada: migrados, trocaObrigatoriaSenhaPadrao: padraoForcadas, comSenhaPadraoConhecida: pend.filter(i => SENHAS_PADRAO_CONHECIDAS.includes(i.d.password)).length, restantes: Math.max(pend.length - migrados, 0), semSenhaESemCredencial: semSenha, principal }, base);
   }
 
-  if (rota === 'finalizar') {
-    if (b.confirmar !== 'REMOVER_SENHAS_EM_TEXTO') return resp(request, 400, { ok: false, error: 'confirmacao_necessaria' }, base);
-    const creds = new Set((await fsListar(env, 'credenciais')).map(c => c.__id));
-    const comSenha = itens.filter(i => typeof i.d.password === 'string' && i.d.password);
-    const faltam = comSenha.filter(i => !creds.has(uidDe(i.origem, i.d.__id)));
-    if (faltam.length) return resp(request, 409, { ok: false, error: 'credenciais_pendentes', faltam: faltam.length }, base);
-    let removidos = 0;
-    for (const i of comSenha) { await fsMerge(env, i.origem + '/' + i.d.__id, {}, ['password']); removidos++; }
-    return resp(request, 200, { ok: true, senhasRemovidas: removidos }, base);
+  // ── reconciliar: refaz o hash das contas cujo texto legado mudou depois da migração (ex.: troca pelo login antigo). Paginado; dryRun por padrão.
+  if (rota === 'reconciliar') {
+    const dryRun = b.dryRun !== false, offset = Math.max(parseInt(b.offset, 10) || 0, 0), limite = Math.min(Math.max(parseInt(b.limite, 10) || 12, 1), 15);
+    const credPor = new Map((await fsListar(env, 'credenciais')).map(c => [c.__id, c]));
+    const ord = itens.slice().sort((a, c) => (a.origem + a.d.__id).localeCompare(c.origem + c.d.__id));
+    const fatia = ord.slice(offset, offset + limite);
+    let confere = 0, desatualizadas = 0, refeitas = 0, conflitos = 0, semCred = 0; const ids = [];
+    for (const i of fatia) {
+      const cred = credPor.get(uidDe(i.origem, i.d.__id)), plano = i.d.password;
+      if (!(typeof plano === 'string' && plano)) continue;
+      if (!cred) { semCred++; continue; }
+      if (await conferirSenha(plano, cred)) { confere++; continue; }
+      if (cred.senhaAlteradaEm) { conflitos++; ids.push(i.origem + '/' + i.d.__id + ' (conflito: senha alterada pelo Worker e texto diferente)'); continue; }
+      desatualizadas++; ids.push(i.origem + '/' + i.d.__id);
+      if (!dryRun) {
+        const h = await hashSenha(env, plano);
+        await fsMerge(env, '_backup_auth/' + i.origem + '__' + i.d.__id, { col: i.origem, id: i.d.__id, password: plano, mustChangePassword: i.d.mustChangePassword === true, salvoEm: new Date().toISOString() });
+        // a troca pelo login antigo já cumpriu a exigência: a marca de troca obrigatória acompanha o cadastro
+        await fsMerge(env, 'credenciais/' + uidDe(i.origem, i.d.__id), Object.assign({}, h, { mustChange: i.origem === 'users' && i.d.mustChangePassword === true, falhas: 0, bloqueadoAte: null, reconciliadoEm: new Date().toISOString() }));
+        refeitas++;
+      }
+    }
+    const fim = offset + limite >= ord.length;
+    return resp(request, 200, { ok: true, dryRun, total: ord.length, offset, proximoOffset: fim ? null : offset + limite, hashConfere: confere, hashDesatualizado: desatualizadas, refeitas, conflitos, semCredencial: semCred, contas: ids }, base);
   }
 
+  // ── agendar-troca-padrao: marca (SÓ colaboradores com credencial) quem ainda usa senha padrão para troca obrigatória a partir de uma DATA.
+  //    O Worker passa a exigir a troca no login depois do prazo (credenciais.trocaPadraoAte). Paginado; dryRun por padrão.
+  if (rota === 'agendar-troca-padrao') {
+    const dryRun = b.dryRun !== false, offset = Math.max(parseInt(b.offset, 10) || 0, 0), limite = Math.min(Math.max(parseInt(b.limite, 10) || 10, 1), 15);
+    const prazo = b.prazo ? new Date(b.prazo) : null;
+    // ids (opcional): restringe a simulação/gravação a ESTAS contas (até 50). Sem "ids" = todos os colaboradores (comportamento original).
+    // "ids" presente porém inválido/vazio = 400 (nunca vira "todos" por engano).
+    let idsFiltro = null;
+    if (b.ids !== undefined) {
+      idsFiltro = Array.isArray(b.ids) ? b.ids : null;
+      if (!idsFiltro || !idsFiltro.length || idsFiltro.length > 50 || idsFiltro.some(x => typeof x !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(x))) return resp(request, 400, { ok: false, error: 'ids_invalido', message: '"ids" deve ser uma lista de 1 a 50 ids de colaboradores.' }, base);
+    }
+    if (!dryRun && (!prazo || isNaN(prazo.getTime()) || prazo.getTime() <= Date.now())) return resp(request, 400, { ok: false, error: 'prazo_invalido', message: 'Informe "prazo" (data/hora ISO futura).' }, base);
+    const credPor = new Map((await fsListar(env, 'credenciais')).map(c => [c.__id, c]));
+    const ord = users.filter(u => !idsFiltro || idsFiltro.includes(u.__id)).sort((a, c) => a.__id.localeCompare(c.__id));
+    const fatia = ord.slice(offset, offset + limite);
+    let comPadrao = 0, agendadas = 0; const nomes = [];
+    for (const u of fatia) {
+      const cred = credPor.get(u.__id);
+      if (!cred || u.ativo === false) continue;
+      let padrao = false;
+      for (const sp of SENHAS_PADRAO_CONHECIDAS) { if (await conferirSenha(sp, cred)) { padrao = true; break; } }
+      if (!padrao) continue;
+      comPadrao++; nomes.push(u.name || u.__id);
+      if (!dryRun) { await fsMerge(env, 'credenciais/' + u.__id, { trocaPadraoAte: prazo.toISOString(), trocaPadraoAgendadaEm: new Date().toISOString() }); agendadas++; }
+    }
+    const fim = offset + limite >= ord.length;
+    return resp(request, 200, { ok: true, dryRun, totalColaboradores: ord.length, offset, proximoOffset: fim ? null : offset + limite, comSenhaPadrao: comPadrao, agendadas, escopoIds: idsFiltro ? idsFiltro.length : null, prazo: prazo && !isNaN(prazo.getTime()) ? prazo.toISOString() : null, colaboradores: nomes }, base);
+  }
+
+  // ── finalizar: remove o texto das senhas, em LOTES (limite de subrequisições). Antes de remover, atualiza a cópia em _backup_auth
+  //    com o texto ATUAL (assim o "reverter" restaura as senhas vigentes, não as da data da migração). Repita até restantes = 0.
+  if (rota === 'finalizar') {
+    if (b.confirmar !== 'REMOVER_SENHAS_EM_TEXTO') return resp(request, 400, { ok: false, error: 'confirmacao_necessaria' }, base);
+    const limite = Math.min(Math.max(parseInt(b.limite, 10) || 12, 1), 15);
+    const credPor = new Map((await fsListar(env, 'credenciais')).map(c => [c.__id, c]));
+    const comSenha = itens.filter(i => typeof i.d.password === 'string' && i.d.password);
+    const faltam = comSenha.filter(i => !credPor.has(uidDe(i.origem, i.d.__id)));
+    if (faltam.length) return resp(request, 409, { ok: false, error: 'credenciais_pendentes', faltam: faltam.length }, base);
+    // Trava do próprio Worker: não remove o texto de quem tem hash DESATUALIZADO (senha trocada pelo login antigo depois da migração).
+    const lote = comSenha.slice(0, limite);
+    const velhas = [];
+    for (const i of lote) { const c = credPor.get(uidDe(i.origem, i.d.__id)); if (!c.senhaAlteradaEm && !(await conferirSenha(i.d.password, c))) velhas.push(i.origem + '/' + i.d.__id); }
+    if (velhas.length) return resp(request, 409, { ok: false, error: 'hash_desatualizado', message: 'Rode "reconciliar" antes de finalizar.', contas: velhas }, base);
+    let removidos = 0;
+    for (const i of lote) {
+      await fsMerge(env, '_backup_auth/' + i.origem + '__' + i.d.__id, { col: i.origem, id: i.d.__id, password: i.d.password, mustChangePassword: i.d.mustChangePassword === true, salvoEm: new Date().toISOString(), origemBackup: 'finalizar' });
+      await fsMerge(env, i.origem + '/' + i.d.__id, {}, ['password']); removidos++;
+    }
+    return resp(request, 200, { ok: true, senhasRemovidas: removidos, restantes: Math.max(comSenha.length - removidos, 0) }, base);
+  }
+
+  // ── reverter: restaura o texto a partir de _backup_auth, em LOTES (offset/limite). Idempotente.
   if (rota === 'reverter') {
     if (b.confirmar !== 'RESTAURAR_SENHAS') return resp(request, 400, { ok: false, error: 'confirmacao_necessaria' }, base);
-    const backups = await fsListar(env, '_backup_auth');
+    const offset = Math.max(parseInt(b.offset, 10) || 0, 0), limite = Math.min(Math.max(parseInt(b.limite, 10) || 15, 1), 30);
+    const backups = (await fsListar(env, '_backup_auth')).sort((a, c) => a.__id.localeCompare(c.__id));
     let restaurados = 0;
-    for (const bk of backups) { await fsMerge(env, bk.col + '/' + bk.id, { password: bk.password, mustChangePassword: bk.mustChangePassword === true }); restaurados++; }
-    return resp(request, 200, { ok: true, restaurados }, base);
+    for (const bk of backups.slice(offset, offset + limite)) { await fsMerge(env, bk.col + '/' + bk.id, { password: bk.password, mustChangePassword: bk.mustChangePassword === true }); restaurados++; }
+    const fim = offset + limite >= backups.length;
+    return resp(request, 200, { ok: true, restaurados, totalBackups: backups.length, proximoOffset: fim ? null : offset + limite }, base);
   }
 
   if (rota === 'limpar-backup') {

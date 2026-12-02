@@ -60,6 +60,8 @@ export function senhasLegadasRemovidas(env) { return env.SENHAS_LEGADAS_REMOVIDA
 // Enquanto as senhas legadas NÃO foram removidas (fase de transição), toda senha definida pelo Worker é ESPELHADA no texto legado do cadastro,
 // para que quem ainda usa o login antigo (fora do piloto) nunca fique sem acesso. Sem `senhaAlteradaEm`, o texto legado continua valendo no Worker.
 const espelharLegado = env => !senhasLegadasRemovidas(env);
+// Troca obrigatória: marca do cadastro/credencial OU prazo agendado para quem ainda usa senha padrão (credenciais.trocaPadraoAte).
+const trocaObrigatoria = (doc, cred) => !!(doc && doc.mustChangePassword === true) || !!(cred && (cred.mustChange === true || (cred.trocaPadraoAte && Date.now() >= (Date.parse(cred.trocaPadraoAte) || Infinity))));
 const marcaTroca = env => (espelharLegado(env) ? {} : { senhaAlteradaEm: new Date().toISOString() });
 export function loginWorkerPermitido(env, email) {
   if (env.LOGIN_WORKER_ATIVO !== '1') return false;
@@ -186,7 +188,7 @@ async function login(request, env, base) {
   if (v.revogado) return resp(request, 403, { ok: false, error: 'link_revoked' }, base);
   const customToken = await criarCustomToken(env, authUid, { origem: ach.origem, docId: ach.doc.__id });
   return resp(request, 200, { ok: true, customToken, authUid, origem: ach.origem, docId: ach.doc.__id,
-    mustChangePassword: ach.origem === 'users' && (ach.doc.mustChangePassword === true || (ach.cred && ach.cred.mustChange === true)),
+    mustChangePassword: ach.origem === 'users' && trocaObrigatoria(ach.doc, ach.cred),
     user: perfilPublico(ach.origem, ach.doc) }, base);
 }
 
@@ -204,7 +206,8 @@ async function sessao(request, env, base) {
     const doc = await fsGet(env, link.origem + '/' + link.docId);
     if (!doc || (link.origem === 'users' && doc.ativo === false)) return resp(request, 403, { ok: false, error: 'account_disabled' }, base);
     await fsMerge(env, 'auth_links/' + v.uid, { ultimoLoginEm: new Date().toISOString() });
-    return resp(request, 200, { ok: true, authUid: v.uid, origem: link.origem, docId: link.docId, mustChangePassword: link.origem === 'users' && doc.mustChangePassword === true, user: perfilPublico(link.origem, doc) }, base);
+    const credL = link.origem === 'users' ? await fsGet(env, 'credenciais/' + uidCred('users', link.docId)) : null;
+    return resp(request, 200, { ok: true, authUid: v.uid, origem: link.origem, docId: link.docId, mustChangePassword: link.origem === 'users' && trocaObrigatoria(doc, credL), user: perfilPublico(link.origem, doc) }, base);
   }
   if (link && link.ativo === false && link.revogadoMotivo === 'admin') return resp(request, 403, { ok: false, error: 'link_revoked' }, base);
   // 2) sem vínculo (ou vínculo invalidado por troca de senha) → exige conta e-mail/senha E prova da senha legada
@@ -218,7 +221,7 @@ async function sessao(request, env, base) {
   const g = await gravarVinculo(env, v.uid, ach, 'sessao');
   if (g.revogado) return resp(request, 403, { ok: false, error: 'link_revoked' }, base);
   return resp(request, 200, { ok: true, authUid: v.uid, origem: ach.origem, docId: ach.doc.__id,
-    mustChangePassword: ach.origem === 'users' && (ach.doc.mustChangePassword === true || (ach.cred && ach.cred.mustChange === true)),
+    mustChangePassword: ach.origem === 'users' && trocaObrigatoria(ach.doc, ach.cred),
     user: perfilPublico(ach.origem, ach.doc), vinculoNovo: g.novo }, base);
 }
 
@@ -233,7 +236,7 @@ async function trocarSenha(request, env, base) {
   const r = await senhaLegadaConfere(env, cand, b.senhaAtual);
   if (!r.ok) return resp(request, 401, { ok: false, error: 'invalid_credentials' }, base);
   const novo = await hashSenha(env, b.senhaNova);
-  await fsMerge(env, 'credenciais/' + uidCred(ident.origem, ident.uid), Object.assign({ origem: ident.origem, email: ident.email || '' }, novo, { mustChange: false, falhas: 0, bloqueadoAte: null }, marcaTroca(env)));
+  await fsMerge(env, 'credenciais/' + uidCred(ident.origem, ident.uid), Object.assign({ origem: ident.origem, email: ident.email || '' }, novo, { mustChange: false, falhas: 0, bloqueadoAte: null, trocaPadraoAte: null }, marcaTroca(env)));
   if (espelharLegado(env)) await fsMerge(env, (ident.origem === 'postos' ? 'postos/' : 'users/') + ident.uid, { password: b.senhaNova });
   if (ident.origem === 'users') await fsMerge(env, 'users/' + ident.uid, { mustChangePassword: false });
   const revogados = await revogarVinculos(env, ident.uid, 'senha_alterada', ident.authUid); // derruba as OUTRAS sessões
@@ -263,7 +266,7 @@ async function adminReset(request, env, base) {
   if (senha) { const e = validarSenhaForte(senha); if (e) return resp(request, 400, { ok: false, error: 'weak_password', message: e }, base); }
   else { senha = senhaTemporaria(); gerada = true; }
   const novo = await hashSenha(env, senha);
-  await fsMerge(env, 'credenciais/' + uidCred(alvoPosto ? 'postos' : 'users', b.userId), Object.assign({ origem: alvoPosto ? 'postos' : 'users', email: alvo.email || '' }, novo, { mustChange: !alvoPosto, falhas: 0, bloqueadoAte: null }, marcaTroca(env)));
+  await fsMerge(env, 'credenciais/' + uidCred(alvoPosto ? 'postos' : 'users', b.userId), Object.assign({ origem: alvoPosto ? 'postos' : 'users', email: alvo.email || '' }, novo, { mustChange: !alvoPosto, falhas: 0, bloqueadoAte: null, trocaPadraoAte: null }, marcaTroca(env)));
   if (espelharLegado(env)) await fsMerge(env, (alvoPosto ? 'postos/' : 'users/') + b.userId, { password: senha });
   if (!alvoPosto) await fsMerge(env, 'users/' + b.userId, { mustChangePassword: true });
   const encerradas = await revogarVinculos(env, b.userId, 'senha_alterada', null);
@@ -386,21 +389,27 @@ async function semearHml(request, env, base) {
     return resp(request, 403, { ok: false, error: 'somente_homologacao' }, base);
   const b = (await lerJson(request)) || {};
   if (b.confirmar !== 'SEMEAR_DADOS_DE_TESTE') return resp(request, 400, { ok: false, error: 'confirmacao_necessaria' }, base);
-  const existentes = await fsListar(env, 'users');
-  if (existentes.length && b.forcar !== true) return resp(request, 409, { ok: false, error: 'ja_semeado', usuarios: existentes.length }, base);
-  const contas = [
+  // b.lote (opcional, ex.: "12011720"): semeia um conjunto NOVO e isolado (ids ens<lote>_*, e-mails ens<lote>.*@teste.local) sem tocar nas contas
+  // já existentes nem na política — permite repetir o ensaio da migração em HML sem apagar nada.
+  const lote = (typeof b.lote === 'string' && /^[a-z0-9]{1,10}$/.test(b.lote)) ? b.lote : '';
+  if (b.lote !== undefined && !lote) return resp(request, 400, { ok: false, error: 'lote_invalido' }, base);
+  if (lote) { if (await fsGet(env, 'users/ens' + lote + '_admin')) return resp(request, 409, { ok: false, error: 'lote_ja_semeado' }, base); }
+  else { const existentes = await fsListar(env, 'users');
+    if (existentes.length && b.forcar !== true) return resp(request, 409, { ok: false, error: 'ja_semeado', usuarios: existentes.length }, base); }
+  let contas = [
     { id: 'hml_admin', col: 'users', email: 'hml.admin@teste.local', name: 'HML Admin (principal)', role: 'admin', cargo: 'Administrador', senha: 'hash' },
     { id: 'hml_sup', col: 'users', email: 'supervisor.teste@gruporgbrasil.com', name: 'HML Supervisor', role: 'collaborator', cargo: 'Supervisor', senha: 'texto' },
     { id: 'hml_rh', col: 'users', email: 'plicila.silva@gruporgbrasil.com', name: 'HML RH (usa o e-mail da regra rh())', role: 'collaborator', cargo: 'Assistente de Qualidade', senha: 'texto' },
-    { id: 'hml_colab1', col: 'users', email: 'hml.colab1@teste.local', name: 'HML Colaborador 1', role: 'collaborator', cargo: 'Atendente', senha: 'texto' },
-    { id: 'hml_colab2', col: 'users', email: 'hml.colab2@teste.local', name: 'HML Colaborador 2', role: 'collaborator', cargo: 'Atendente', senha: 'texto' },
-    { id: 'hml_ja', col: 'users', email: 'hml.jovem@teste.local', name: 'HML Jovem Aprendiz', role: 'collaborator', cargo: 'Jovem Aprendiz', senha: 'texto' },
-    { id: 'hml_off', col: 'users', email: 'hml.desativado@teste.local', name: 'HML Desativado', role: 'collaborator', cargo: 'Atendente', senha: 'texto', ativo: false },
+    { id: 'hml_colab1', col: 'users', email: 'hml.colab1@teste.local', name: 'HML Colaborador 1', role: 'collaborator', cargo: 'Atendente', senha: 'texto', padrao: true },
+    { id: 'hml_colab2', col: 'users', email: 'hml.colab2@teste.local', name: 'HML Colaborador 2', role: 'collaborator', cargo: 'Atendente', senha: 'texto', padrao: true },
+    { id: 'hml_ja', col: 'users', email: 'hml.jovem@teste.local', name: 'HML Jovem Aprendiz', role: 'collaborator', cargo: 'Jovem Aprendiz', senha: 'texto', padrao: true },
+    { id: 'hml_off', col: 'users', email: 'hml.desativado@teste.local', name: 'HML Desativado', role: 'collaborator', cargo: 'Atendente', senha: 'texto', ativo: false, padrao: true },
     { id: 'hml_posto', col: 'postos', email: 'hml.posto@teste.local', name: 'HML Posto', nome: 'HML Posto A', role: 'posto', senha: 'texto' }
   ];
+  if (lote) contas = contas.map(c => Object.assign({}, c, { id: c.id.replace(/^hml_/, 'ens' + lote + '_'), email: (c.id === 'hml_sup' || c.id === 'hml_rh') ? 'ens' + lote + '.' + c.id.slice(4) + '@teste.local' : c.email.replace(/^hml\./, 'ens' + lote + '.'), name: c.name.replace(/^HML/, 'ENS ' + lote) }));
   const entregues = [];
   for (const c of contas) {
-    const senha = senhaTemporaria();
+    const senha = (b.senhaPadrao === true && c.senha === 'texto' && c.col === 'users' && c.padrao === true) ? 'rg@2026' : senhaTemporaria(); // senhaPadrao:true → colaboradores de teste com a senha padrão (ensaio das ~104 contas)
     const doc = { id: c.id, name: c.name, email: c.email, role: c.role, cargo: c.cargo || '', ativo: c.ativo !== false, createdAt: new Date().toISOString() };
     if (c.nome) doc.nome = c.nome;
     if (c.senha === 'texto') doc.password = senha;       // estado LEGADO (senha em texto) p/ testar a migração progressiva
@@ -408,7 +417,7 @@ async function semearHml(request, env, base) {
     if (c.senha === 'hash') { const h = await hashSenha(env, senha); await fsMerge(env, 'credenciais/' + uidCred(c.col, c.id), Object.assign({ origem: c.col, email: c.email }, h, { mustChange: false, falhas: 0 })); }
     entregues.push({ email: c.email, perfil: c.name, estado: c.senha === 'texto' ? 'senha legada (texto)' : 'senha já em hash', senha });
   }
-  await fsMerge(env, 'controle_acessos_config/politica', { ativa: false, principais: ['hml_admin'], delegados: [], versao: 1, criadoEm: new Date().toISOString(), criadoPor: 'semear-hml' });
+  if (!lote) await fsMerge(env, 'controle_acessos_config/politica', { ativa: false, principais: ['hml_admin'], delegados: [], versao: 1, criadoEm: new Date().toISOString(), criadoPor: 'semear-hml' });
   return resp(request, 200, { ok: true, projeto, aviso: 'Anote as senhas AGORA: não serão exibidas de novo.', contas: entregues }, base);
 }
 
