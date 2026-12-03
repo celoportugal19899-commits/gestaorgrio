@@ -1440,8 +1440,9 @@ const PosCanalLabels = {
             <div class="prd-nota" id="prd-anual-nota"></div></div>
         </div>
         <div class="prd-painel" style="margin-top:16px"><div class="ind-section-title">Autoatendimento RG — Acumulado 2025 × 2026</div>
-          <div id="prd-autorg-cards" class="ind-kpi-grid"></div>
-          <div style="position:relative;height:320px"><canvas id="prd-chart-autorg"></canvas></div>
+          <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:stretch">
+            <div style="flex:2 1 340px;position:relative;height:300px"><canvas id="prd-chart-autorg"></canvas></div>
+            <div id="prd-autorg-cards" style="flex:1 1 220px;display:flex;flex-direction:column;gap:12px;justify-content:center"></div></div>
           <div class="prd-nota" id="prd-autorg-nota"></div></div>
         <div class="prd-painel" style="margin-top:16px"><div class="ind-section-title">Produtividade por Posto — período selecionado</div>
           <div style="overflow-x:auto"><table class="ind-table prd-tabela"><thead><tr id="prd-head"></tr></thead><tbody id="prd-corpo"></tbody><tfoot id="prd-foot"></tfoot></table></div></div>
@@ -33979,8 +33980,8 @@ const PRD_PA_BASE = 29;                        // BASE GERENCIAL FIXA: 29 postos
 const PRD_OPERACAO_MIN = 20;                  // só reconhece "operação inteira" se a base tiver ao menos 20 postos com dados na competência (evita aplicar 29 a recortes pequenos)
 // Senhas atendidas OFICIAIS de 2025, mês a mês (informadas em 03/12/2026). Usadas só para comparar 2025 × 2026 pelos MESMOS meses.
 const PRD_SEN_2025 = [12067, 11228, 14028, 13605, 16846, 14348, 15197, 12267, 13872, 15145, 13005, 13932];
-// Autoatendimento RG (acumulado). Mês SEM chave = sem informação (NUNCA tratado como zero). Fonte: dados informados em 03/12/2026.
-const PRD_AUTORG = { 2025: { 1: 207, 2: 64, 3: 66, 4: 155, 5: 136, 6: 103, 7: 299, 8: 98, 9: 58, 10: 41 },
+// Autoatendimento RG (somente RG, sem Neobpo). Nov/2025 = 0 por decisão do gestor (valor zerado/ausente). Fonte: dados informados em 03/12/2026.
+const PRD_AUTORG = { 2025: { 1: 207, 2: 64, 3: 66, 4: 155, 5: 136, 6: 103, 7: 299, 8: 98, 9: 58, 10: 41, 11: 0 },
                      2026: { 1: 3475, 2: 2314, 3: 4219, 4: 3829, 5: 2413, 6: 2743, 7: 2836, 8: 2949, 9: 3995, 10: 3541, 11: 2452 } };
 const PRD_AUTORG_INFORMADO = { 2025: 1227, 2026: 34766 };   // acumulados informados (conferidos contra a soma dos meses)
 function prdPA(ref) { return PRD_PA_BASE; }                 // P.A. da operação por competência (fixo)
@@ -34175,36 +34176,31 @@ function prdFmtIntSinal(v) { return v == null || isNaN(v) ? '—' : (v >= 0 ? '+
 function prdAutoRgModelo() {
   const d25 = PRD_AUTORG[2025], d26 = PRD_AUTORG[2026], meses = [];
   for (let m = 1; m <= 12; m++) { const a = d25[m] != null ? d25[m] : null, b = d26[m] != null ? d26[m] : null; if (a != null || b != null) meses.push({ m, a25: a, a26: b }); }
-  const soma = k => meses.reduce((t, x) => t + (x[k] || 0), 0), t25 = soma('a25'), t26 = soma('a26');
-  const eq = meses.filter(x => x.a25 != null && x.a26 != null), e25 = eq.reduce((t, x) => t + x.a25, 0), e26 = eq.reduce((t, x) => t + x.a26, 0), dif = e26 - e25;
-  const pct = e25 > 0 ? dif / e25 * 100 : null;
-  const semEq26 = meses.filter(x => x.a26 != null && x.a25 == null), semEq25 = meses.filter(x => x.a25 != null && x.a26 == null);
+  const soma = k => meses.reduce((t, x) => t + (x[k] || 0), 0), t25 = soma('a25'), t26 = soma('a26'), dif = t26 - t25, pct = t25 > 0 ? dif / t25 * 100 : null;
   const diverg = []; [2025, 2026].forEach(a => { const t = a === 2025 ? t25 : t26; if (t !== PRD_AUTORG_INFORMADO[a]) diverg.push(`${a}: soma dos meses = ${prdFmtInt(t)} × acumulado informado = ${prdFmtInt(PRD_AUTORG_INFORMADO[a])}`); });
-  const msEq = eq.map(x => x.m), per = prdPeriodoTxt(msEq), sem26 = semEq26.reduce((t, x) => t + x.a26, 0);
-  const notaSem = semEq26.length ? `${semEq26.map(x => PRD_ABREV[x.m] + '/26 (' + prdFmtInt(x.a26) + ')').join(', ')} sem equivalente em 2025 (sem informação — não tratado como zero) e por isso fora da variação %.` : '';
-  return { meses, t25, t26, eq, e25, e26, dif, pct, per, msEq, semEq25, semEq26, sem26, notaSem, diverg, informado: PRD_AUTORG_INFORMADO,
+  const per = prdPeriodoTxt(meses.map(x => x.m));
+  return { meses, t25, t26, dif, pct, per, diverg, informado: PRD_AUTORG_INFORMADO,
     titulo: 'Autoatendimento RG — Acumulado 2025 × 2026',
-    sub: `Período equivalente (meses com informação nos dois anos): ${per} · Acumulado total informado: 2025 = ${prdFmtInt(PRD_AUTORG_INFORMADO[2025])} · 2026 = ${prdFmtInt(PRD_AUTORG_INFORMADO[2026])}`,
-    cards: [{ rot: `2025 · ${per}`, t: 'int', v: e25 }, { rot: `2026 · ${per}`, t: 'int', v: e26 }, { rot: 'Diferença absoluta', t: 'sinal', v: dif }, { rot: 'Variação %', t: 'pct', v: pct, dest: true }],
-    rodape: `Autoatendimento RG: comparação sobre meses equivalentes (${per}); meses sem informação não entram como zero. ${notaSem} ${diverg.length ? 'ATENÇÃO — divergência entre soma dos meses e acumulado informado: ' + diverg.join('; ') + '.' : 'Soma dos meses confere com os acumulados informados (2025 e 2026).'}`.replace(/\s+/g, ' ').trim() };
+    sub: `Somente RG (sem Neobpo) · Acumulado ${per} · nov/2025 considerado 0`,
+    cards: [{ rot: `2025 · ${per}`, t: 'int', v: t25 }, { rot: `2026 · ${per}`, t: 'int', v: t26 }, { rot: 'Diferença absoluta', t: 'sinal', v: dif }, { rot: 'Variação %', t: 'pct', v: pct, dest: true }],
+    rodape: `Autoatendimento RG (somente RG, sem Neobpo): acumulado ${per}; nov/2025 considerado 0 (valor zerado/ausente) e nov/2026 incluído no acumulado de 2026. ` + (diverg.length ? 'ATENÇÃO — divergência entre soma dos meses e acumulado informado: ' + diverg.join('; ') + '.' : 'Soma dos meses confere com os acumulados informados (2025 e 2026).') };
 }
 function prdAutoRgFmt(c) { if (c.v == null || isNaN(c.v)) return '—'; return c.t === 'pct' ? prdFmtPctSinal(c.v) : c.t === 'sinal' ? prdFmtIntSinal(c.v) : prdFmtInt(c.v); }
 let _prdChartAutoRg = null;
 const PrdAutoRgLabels = { id: 'prdAutoRgLabels', afterDatasetsDraw(chart) {
-  const x = chart.ctx; chart.data.datasets.forEach((ds, i) => { const meta = chart.getDatasetMeta(i); if (meta.hidden) return;
-    meta.data.forEach((el, j) => { const v = ds.data[j]; if (v == null || isNaN(v)) return; x.save(); x.font = 'bold 10px sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = ds._labelColor || '#e2e8f0'; x.translate(el.x, el.y - 6); x.rotate(-Math.PI / 2); x.fillText(prdFmtInt(v), 0, 0); x.restore(); }); }); } };
+  const x = chart.ctx, meta = chart.getDatasetMeta(0), ds = chart.data.datasets[0];
+  meta.data.forEach((el, j) => { const v = ds.data[j]; if (v == null || isNaN(v)) return; x.save(); x.font = 'bold 15px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillStyle = '#e2e8f0'; x.fillText(prdFmtInt(v), el.x, el.y - 6); x.restore(); }); } };
 function prdRenderAutoRg() {
   const A = prdAutoRgModelo(), box = document.getElementById('prd-autorg-cards'); if (!box) return;
-  box.innerHTML = A.cards.map(c => prdCardHtml(c.rot, `<span${c.dest ? ' style="color:#C9A227"' : ''}>${prdAutoRgFmt(c)}</span>`, c.dest ? 'variação sobre períodos equivalentes' : (c.rot === 'Diferença absoluta' ? 'senhas (2026 − 2025)' : 'acumulado do período'), c.dest ? 'yellow' : '')).join('');
+  box.innerHTML = A.cards.slice(2).map(c => prdCardHtml(c.rot, `<span${c.dest ? ' style="color:#C9A227"' : ''}>${prdAutoRgFmt(c)}</span>`, c.dest ? '2026 sobre 2025, mesmo período' : 'senhas (2026 − 2025)', c.dest ? 'yellow' : '')).join('');
   document.getElementById('prd-autorg-nota').innerHTML = csrEsc(A.sub) + '<br>' + csrEsc(A.rodape);
   requestAnimationFrame(() => setTimeout(() => {
     _prdChartAutoRg = prdDestroy(_prdChartAutoRg); const cv = document.getElementById('prd-chart-autorg'); if (!cv) return;
-    const tk = { font: { size: 11 }, color: '#a0aec0' }, mx = Math.max(...A.meses.map(x => Math.max(x.a25 || 0, x.a26 || 0)), 1);
-    _prdChartAutoRg = new Chart(cv.getContext('2d'), { plugins: [PrdAutoRgLabels], data: { labels: A.meses.map(x => PRD_ABREV[x.m]), datasets: [
-      { type: 'bar', label: 'Auto RG 2025', data: A.meses.map(x => x.a25), backgroundColor: 'rgba(79,120,255,.7)', _labelColor: '#c7d2fe' },
-      { type: 'bar', label: 'Auto RG 2026', data: A.meses.map(x => x.a26), backgroundColor: '#C9A227', _labelColor: '#fde68a' }] },
-      options: { responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 34 } }, plugins: { legend: { labels: { font: { size: 11 }, color: '#a0aec0' } } },
-        scales: { x: { ticks: tk, grid: { display: false } }, y: { min: 0, max: Math.ceil(mx * 1.18 / 500) * 500, ticks: { ...tk, callback: v => v.toLocaleString('pt-BR') }, grid: { color: 'rgba(255,255,255,.06)' } } } } });
+    const tk = { font: { size: 12 }, color: '#a0aec0' };
+    _prdChartAutoRg = new Chart(cv.getContext('2d'), { plugins: [PrdAutoRgLabels], type: 'bar', data: { labels: [`2025 · ${A.per}`, `2026 · ${A.per}`], datasets: [
+      { label: 'Auto RG acumulado', data: [A.t25, A.t26], backgroundColor: ['rgba(79,120,255,.75)', '#C9A227'], maxBarThickness: 120 }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, layout: { padding: { top: 30 } }, plugins: { legend: { display: false } },
+        scales: { x: { ticks: { ...tk, font: { size: 13, weight: 'bold' } }, grid: { display: false } }, y: { min: 0, max: Math.ceil(Math.max(A.t25, A.t26, 1) * 1.15 / 5000) * 5000, ticks: { ...tk, callback: v => v.toLocaleString('pt-BR') }, grid: { color: 'rgba(255,255,255,.06)' } } } } });
   }, 60));
 }
 
@@ -34465,29 +34461,26 @@ function prrGrafico(x, X, Y, W, H, sp, F) {
   x.strokeStyle = '#b8860b'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(lx, ly); x.lineTo(lx + 22, ly); x.stroke(); x.fillStyle = '#C9A227'; x.beginPath(); x.arc(lx + 11, ly, 4, 0, Math.PI * 2); x.fill(); x.fillStyle = '#4a4a60'; x.fillText(sp.rotLinha, lx + 28, ly);
   x.restore();
 }
-const PRR_AUH = 372;
+const PRR_AUH = 300;
 // Bloco "Autoatendimento RG" (canvas): faixa de título, 4 cartões (acumulados, diferença, variação em destaque) e barras 2025 × 2026 por mês.
 function prrAutoRgDesenhar(x, X, Y, W, H, a, F) {
   x.save(); x.textBaseline = 'middle';
   x.fillStyle = '#1f1f33'; x.fillRect(X, Y, W, 36); x.font = `800 16px ${F}`; x.fillStyle = '#ffffff'; x.textAlign = 'left'; x.fillText(a.titulo, X + 14, Y + 18);
   { let f = 12; x.font = `500 ${f}px ${F}`; while (f > 9 && x.measureText(a.sub).width > W - 8) { f--; x.font = `500 ${f}px ${F}`; } x.fillStyle = '#5a5a72'; x.fillText(a.sub, X + 2, Y + 36 + 14); }
-  const gap = 16, cw = (W - 3 * gap) / 4, cy = Y + 36 + 30, ch = 88;
-  a.cards.forEach((c, i) => { const cx = X + i * (cw + gap);
-    x.fillStyle = c.dest ? '#fbf4d9' : '#f1f1f9'; x.fillRect(cx, cy, cw, ch); if (c.dest) { x.strokeStyle = '#C9A227'; x.lineWidth = 3; x.strokeRect(cx + 1.5, cy + 1.5, cw - 3, ch - 3); }
-    x.textAlign = 'center'; x.font = `700 13px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#4a4a60'; x.fillText(c.rot.toUpperCase(), cx + cw / 2, cy + 20);
-    x.font = `800 34px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#1b1b2a'; x.fillText(prdAutoRgFmt(c), cx + cw / 2, cy + 56); });
-  const py0 = cy + ch + 40, py1 = Y + H - 50, ph = py1 - py0, n = a.meses.length, px0 = X + 40, px1 = X + W - 20, slot = (px1 - px0) / n, bw = Math.min(40, slot * 0.34);
-  const mx = Math.max(...a.meses.map(m => Math.max(m.a25 || 0, m.a26 || 0)), 1);
-  x.strokeStyle = '#d9d9e6'; x.lineWidth = 1; x.beginPath(); x.moveTo(px0 - 10, py1 + .5); x.lineTo(px1 + 6, py1 + .5); x.stroke();
-  a.meses.forEach((m, i) => { const cx = px0 + slot * (i + 0.5);
-    [[m.a25, 'rgba(74,74,238,.82)', -bw / 2 - 2], [m.a26, '#C9A227', bw / 2 + 2]].forEach(([v, cor, dx]) => {
-      if (v == null) { x.font = `600 10px ${F}`; x.fillStyle = '#9a9ab0'; x.textAlign = 'center'; x.fillText('s/ info', cx + dx, py1 - 8); return; }
-      const hh = Math.max(2, v / mx * ph * 0.80); x.fillStyle = cor; x.fillRect(cx + dx - bw / 2, py1 - hh, bw, hh);
-      x.save(); x.translate(cx + dx + 4, py1 - hh - 5); x.rotate(-Math.PI / 2); x.font = `700 12px ${F}`; x.fillStyle = '#1b1b2a'; x.textAlign = 'left'; x.fillText(prdFmtInt(v), 0, 0); x.restore(); });
-    x.font = `700 13px ${F}`; x.fillStyle = '#2a2a3e'; x.textAlign = 'center'; x.fillText(PRD_ABREV[m.m], cx, py1 + 16); });
-  const ly = Y + H - 14; x.font = `600 12px ${F}`; const t1 = 'Auto RG 2025', t2 = 'Auto RG 2026', w1 = x.measureText(t1).width, w2 = x.measureText(t2).width, tot = 14 + 6 + w1 + 28 + 14 + 6 + w2; let lx = X + (W - tot) / 2;
-  x.fillStyle = 'rgba(74,74,238,.82)'; x.fillRect(lx, ly - 6, 14, 12); x.fillStyle = '#4a4a60'; x.textAlign = 'left'; x.fillText(t1, lx + 20, ly); lx += 20 + w1 + 28;
-  x.fillStyle = '#C9A227'; x.fillRect(lx, ly - 6, 14, 12); x.fillStyle = '#4a4a60'; x.fillText(t2, lx + 20, ly);
+  const top = Y + 36 + 30, bot = Y + H - 8, cwChart = W * 0.60, gx = X + cwChart + 24, cwCards = X + W - gx, gapC = 16, chH = (bot - top - gapC) / 2;
+  // cartões à direita: diferença absoluta e variação % (destaque)
+  a.cards.slice(2).forEach((c, i) => { const cy = top + i * (chH + gapC);
+    x.fillStyle = c.dest ? '#fbf4d9' : '#f1f1f9'; x.fillRect(gx, cy, cwCards, chH); if (c.dest) { x.strokeStyle = '#C9A227'; x.lineWidth = 3; x.strokeRect(gx + 1.5, cy + 1.5, cwCards - 3, chH - 3); }
+    x.textAlign = 'center'; x.font = `700 14px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#4a4a60'; x.fillText(c.rot.toUpperCase(), gx + cwCards / 2, cy + chH * 0.28);
+    x.font = `800 44px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#1b1b2a'; x.fillText(prdAutoRgFmt(c), gx + cwCards / 2, cy + chH * 0.62);
+    x.font = `500 12px ${F}`; x.fillStyle = '#6a6a80'; x.fillText(c.dest ? '2026 sobre 2025, mesmo período' : 'senhas (2026 − 2025)', gx + cwCards / 2, cy + chH * 0.88); });
+  // gráfico à esquerda: 2 barras (acumulado 2025 × 2026)
+  const py0 = top + 34, py1 = bot - 30, ph = py1 - py0, slot = cwChart / 2, bw = Math.min(130, slot * 0.5), mx = Math.max(a.t25, a.t26, 1);
+  x.strokeStyle = '#d9d9e6'; x.lineWidth = 1; x.beginPath(); x.moveTo(X + 10, py1 + .5); x.lineTo(X + cwChart, py1 + .5); x.stroke();
+  [[a.t25, 'rgba(74,74,238,.82)', '2025 · ' + a.per], [a.t26, '#C9A227', '2026 · ' + a.per]].forEach(([v, cor, rot], i) => { const cx = X + slot * (i + 0.5), hh = Math.max(2, v / mx * ph);
+    x.fillStyle = cor; x.fillRect(cx - bw / 2, py1 - hh, bw, hh);
+    x.font = `800 24px ${F}`; x.fillStyle = '#1b1b2a'; x.textAlign = 'center'; x.fillText(prdFmtInt(v), cx, py1 - hh - 16);
+    x.font = `700 14px ${F}`; x.fillStyle = '#2a2a3e'; x.fillText(rot, cx, py1 + 18); });
   x.restore();
 }
 function prrGeomVig(wTab) { const gap = 20, wc = Math.round((wTab - gap) * 0.64); return { gap, wc, wv: wTab - gap - wc }; }
