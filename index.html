@@ -801,7 +801,7 @@ const PosCanalLabels = {
   .prr-tb th.cl,.prr-tb td.cl{text-align:center;padding-left:2px;padding-right:2px;} .prr-tb td.cl{font-size:13px;font-weight:700;color:#4a4a60;}
   .prr-clb{margin:20px 22px 0;} .prr-clt{background:#1f1f33;color:#fff;font-weight:800;font-size:16px;padding:8px 14px;} .prr-cls{font-size:12px;color:#5a5a72;padding:6px 2px 8px;}
   .prr-clg{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;} .prr-clc{background:#f1f1f9;text-align:center;padding:10px 8px;min-width:0;} .prr-clc span{display:block;font-size:13px;font-weight:700;color:#4a4a60;} .prr-clc b{display:block;font-size:30px;font-weight:800;color:#1b1b2a;line-height:1.3;} .prr-clc i{display:block;font-style:normal;font-size:11px;color:#5a5a72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-  .prr-its span{display:block;font-size:12px;font-weight:600;color:#4a4a60;margin-bottom:6px;} .prr-its b{font-size:28px;font-weight:800;color:#1b1b2a;}
+  .prr-its span{display:block;font-size:12px;font-weight:600;color:#4a4a60;margin-bottom:6px;} .prr-its b{font-size:21px;font-weight:800;color:#1b1b2a;}
 </style>
   <style>
   .caixa-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:22px 24px;margin-bottom:16px;}
@@ -33976,7 +33976,7 @@ const PRD_MAMBUCABA_INICIO = '2026-11';       // Parque Mambucaba só a partir d
 const PRD_HIST = { 2024: { mediaMensal: 11115, pa: 28 }, 2025: { mediaMensal: 13795, pa: 29 } };
 function prdHistTxt(a) { const h = PRD_HIST[a]; return `${a} = ${h.mediaMensal.toLocaleString('pt-BR')} senhas/mês e ${h.pa} P.A.`; }
 function prdHistTxtCurto(a) { const h = PRD_HIST[a]; return `${a} (${h.mediaMensal.toLocaleString('pt-BR')} senhas/mês, ${h.pa} P.A.)`; }
-const PRD_PA_BASE = 29;                        // BASE GERENCIAL FIXA: 29 postos em TODOS os meses (2025 e 2026, inclusive nov e dez/2026). Guarus encerrou em nov/2026 e Mambucaba entrou; a análise usa 29.
+const PRD_PA_BASE = 29;                        // BASE GERENCIAL: 29 postos em todos os meses de 2025 e 2026, EXCETO nov/2026 = 30 (Guarus e Parque Mambucaba funcionaram juntos). Dez/2026 volta a 29.
 const PRD_OPERACAO_MIN = 20;                  // só reconhece "operação inteira" se a base tiver ao menos 20 postos com dados na competência (evita aplicar 29 a recortes pequenos)
 // Senhas atendidas OFICIAIS de 2025, mês a mês (informadas em 03/12/2026). Usadas só para comparar 2025 × 2026 pelos MESMOS meses.
 const PRD_SEN_2025 = [12067, 11228, 14028, 13605, 16846, 14348, 15197, 12267, 13872, 15145, 13005, 13932];
@@ -33984,7 +33984,7 @@ const PRD_SEN_2025 = [12067, 11228, 14028, 13605, 16846, 14348, 15197, 12267, 13
 const PRD_AUTORG = { 2025: { 1: 207, 2: 64, 3: 66, 4: 155, 5: 136, 6: 103, 7: 299, 8: 98, 9: 58, 10: 41, 11: 0 },
                      2026: { 1: 3475, 2: 2314, 3: 4219, 4: 3829, 5: 2413, 6: 2743, 7: 2836, 8: 2949, 9: 3995, 10: 3541, 11: 2452 } };
 const PRD_AUTORG_INFORMADO = { 2025: 1227, 2026: 34766 };   // acumulados informados (conferidos contra a soma dos meses)
-function prdPA(ref) { return PRD_PA_BASE; }                 // P.A. da operação por competência (fixo)
+function prdPA(ref) { return ref === '2026-11' ? 30 : PRD_PA_BASE; }   // P.A. da operação por competência: 29; nov/2026 = 30 (exceção definitiva)
 // Feriados NACIONAIS fixos (MM-DD) + Sexta-feira Santa (calculada). Sem Carnaval, Corpus Christi, feriados estaduais/municipais ou pontos facultativos.
 const PRD_FERIADOS_FIXOS = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
 const PRD_ABREV = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -34071,7 +34071,7 @@ function prdTemMes(ctx, ref) { return Object.keys(ctx.idx).some(k => ctx.idx[k][
 function prdMesesComDados(ctx, ano) { const s = new Set(); Object.keys(ctx.idx).forEach(k => Object.keys(ctx.idx[k]).forEach(r => { if (+r.slice(0, 4) === ano) s.add(+r.slice(5, 7)); })); return [...s].sort((x, y) => x - y); }
 function prdAnosDisponiveis(ctx) { const s = new Set(); Object.keys(ctx.idx).forEach(k => Object.keys(ctx.idx[k]).forEach(r => s.add(+r.slice(0, 4)))); const h = new Date().getFullYear(); if (h >= 2026) s.add(h); return [...s].filter(a => a >= 2026).sort((x, y) => y - x); }
 
-// Postos com dados por competência em TODA a base (allIndicadores) — serve só para reconhecer o consolidado da OPERAÇÃO INTEIRA (P.A. fixo = 29).
+// Postos com dados por competência em TODA a base (allIndicadores) — serve só para reconhecer o consolidado da OPERAÇÃO INTEIRA (P.A.: 29; nov/2026 = 30).
 let _prdGlob = { src: null, n: -1, map: null };
 function prdPostosGlobais(ref) {
   const src = (typeof allIndicadores !== 'undefined' && allIndicadores) ? allIndicadores : [];
@@ -34083,7 +34083,7 @@ function prdPostosGlobais(ref) {
   return _prdGlob.map[ref] || null;
 }
 // Agregação: total de senhas ÷ soma de (P.A. × dias úteis). Posto individual / recorte (supervisor, cluster, filtro) = P.A. 1 por posto com dado na competência.
-// Operação INTEIRA (todos os postos que têm dado na competência) = P.A. FIXO de 29 (base gerencial), independente de quantos postos enviaram dados.
+// Operação INTEIRA (todos os postos que têm dado na competência) = P.A. da base gerencial (29; nov/2026 = 30), independente de quantos postos enviaram dados.
 function prdAgg(ctx, postos, refs) {
   let sen = 0, senP = 0, pad = 0, tem = false; const tma = [], tme = [], pend = [], porRef = {};
   postos.forEach(k => {
@@ -34097,7 +34097,7 @@ function prdAgg(ctx, postos, refs) {
   Object.keys(porRef).forEach(r => {
     const lista = porRef[r], du = ctx.mes(r).du, g = prdPostosGlobais(r);
     const operacao = !!g && g.size >= PRD_OPERACAO_MIN && lista.length === g.size && lista.every(k => g.has(k));
-    pad += (operacao ? PRD_PA_BASE : lista.length) * du;
+    pad += (operacao ? prdPA(r) : lista.length) * du;
   });
   const med = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null;   // mesmo critério do Painel (média simples dos registros, arredondada)
   return { tem, sen, senP, pad, prod: pad > 0 ? senP / pad : null, tma: med(tma), tme: med(tme), pend };
@@ -34192,7 +34192,7 @@ const PrdAutoRgLabels = { id: 'prdAutoRgLabels', afterDatasetsDraw(chart) {
   meta.data.forEach((el, j) => { const v = ds.data[j]; if (v == null || isNaN(v)) return; x.save(); x.font = 'bold 15px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'bottom'; x.fillStyle = '#e2e8f0'; x.fillText(prdFmtInt(v), el.x, el.y - 6); x.restore(); }); } };
 function prdRenderAutoRg() {
   const A = prdAutoRgModelo(), box = document.getElementById('prd-autorg-cards'); if (!box) return;
-  box.innerHTML = A.cards.slice(2).map(c => prdCardHtml(c.rot, `<span${c.dest ? ' style="color:#C9A227"' : ''}>${prdAutoRgFmt(c)}</span>`, c.dest ? '2026 sobre 2025, mesmo período' : 'senhas (2026 − 2025)', c.dest ? 'yellow' : '')).join('');
+  box.innerHTML = A.cards.slice(2).map(c => prdCardHtml(c.rot, `<span style="font-size:18px${c.dest ? ';color:#C9A227' : ''}">${prdAutoRgFmt(c)}</span>`, c.dest ? '2026 sobre 2025, mesmo período' : 'senhas (2026 − 2025)', c.dest ? 'yellow' : '')).join('');
   document.getElementById('prd-autorg-nota').innerHTML = csrEsc(A.sub) + '<br>' + csrEsc(A.rodape);
   requestAnimationFrame(() => setTimeout(() => {
     _prdChartAutoRg = prdDestroy(_prdChartAutoRg); const cv = document.getElementById('prd-chart-autorg'); if (!cv) return;
@@ -34369,7 +34369,7 @@ function prdRenderAnual(ctx) {
   const lab = A.map(x => x.rot ? x.rot : (x.estimado ? `${x.ano} (hist.)` : String(x.ano))), bar = A.map(x => x.media == null ? null : Math.round(x.media)), lin = A.map(x => prdR2(x.prod));
   const info = A.filter(x => !x.estimado).map(x => `${x.ano}: média de ${x.meses.length} mês(es) com dados (${prdListaMeses(x.meses)})${x.pend && x.pend.length ? ' · mês sem data de referência fora da produtividade' : ''}`).join(' · ');
   try { prdRenderAutoRg(); } catch (e) { console.error('[Produtividade] Auto RG', e); }
-  document.getElementById('prd-anual-nota').innerHTML = `<b>(hist.)</b> = média mensal histórica oficial (média mensal × 12 ÷ (P.A. × dias úteis do ano): ${prdHistTxt(2024)}). <b>2025 é comparado pelos mesmos meses do ano real</b> (senhas mensais oficiais de 2025; ano completo = ${prdHistTxt(2025)}). Produtividade = total de senhas ÷ (29 postos × dias úteis) do período coberto — <b>base fixa de 29 postos em todos os meses</b>; a <b>média mensal = total de senhas ÷ meses com dados, mês parcial incluído</b> (mesmo número do card “Comparativo com Média do Ano” do Painel). ${csrEsc(info)}`;
+  document.getElementById('prd-anual-nota').innerHTML = `<b>(hist.)</b> = média mensal histórica oficial (média mensal × 12 ÷ (P.A. × dias úteis do ano): ${prdHistTxt(2024)}). <b>2025 é comparado pelos mesmos meses do ano real</b> (senhas mensais oficiais de 2025; ano completo = ${prdHistTxt(2025)}). Produtividade = total de senhas ÷ (P.A. × dias úteis) do período coberto — <b>P.A. = 29 postos em todos os meses; exceção: nov/2026 = 30</b> (Guarus e Parque Mambucaba funcionaram juntos; dez/2026 volta a 29); a <b>média mensal = total de senhas ÷ meses com dados, mês parcial incluído</b> (mesmo número do card “Comparativo com Média do Ano” do Painel). ${csrEsc(info)}`;
   requestAnimationFrame(() => setTimeout(() => {
     _prdChartAno = prdDestroy(_prdChartAno); const cv = document.getElementById('prd-chart-ano'); if (!cv) return;
     const esc = prdEscalas(bar, lin);
@@ -34394,7 +34394,7 @@ function prrModelo(ctx, ano, sel) {
   const infos = refs.map(r => ctx.mes(r)); const ms = prdMesesComDados(ctx, ano);
   const ultimo = ms.length ? ms[ms.length - 1] : 0; const isAno = sel.length > 0 && ultimo > 0 && sel.length === ultimo && sel.every((m, i) => m === i + 1);
   const A = prdModeloAnual(ctx, [ano]); const real = A.find(x => !x.estimado && x.ano === ano) || null;
-  let vig = null; if (ultimo) { const ref = ano + '-' + String(ultimo).padStart(2, '0'); const mi = ctx.mes(ref); const ag = prdAgg(ctx, todos, [ref]); const pa = PRD_PA_BASE; vig = { ref, mi, ag, pa, m: ultimo }; }
+  let vig = null; if (ultimo) { const ref = ano + '-' + String(ultimo).padStart(2, '0'); const mi = ctx.mes(ref); const ag = prdAgg(ctx, todos, [ref]); const pa = prdPA(ref); vig = { ref, mi, ag, pa, m: ultimo }; }
   // meses FECHADOS do ano (operação toda) — gráfico de evolução do PNG/prévia; o mês parcial fica de fora
   const fechados = ms.filter(m => { const mi = ctx.mes(ano + '-' + String(m).padStart(2, '0')); return !mi.parcial; }).map(m => { const r = ano + '-' + String(m).padStart(2, '0'); const a = prdAgg(ctx, todos, [r]); return { m, sen: a.sen, prod: a.prod }; });
   const drs = []; ms.forEach(m => { const mi = ctx.mes(ano + '-' + String(m).padStart(2, '0')); if (mi.dr) drs.push(mi.dr); }); const dataRef = drs.sort().pop() || '';
@@ -34430,7 +34430,7 @@ function prrGrade(R) {
   const ult = R.anual.find(x => !x.estimado);
   g.rodape = [
     'Produtividade = senhas atendidas ÷ (P.A. × dias úteis). Consolidados = total de senhas ÷ soma de (P.A. × dias úteis), nunca média simples. Dias úteis: segunda a sexta, exceto feriados nacionais; mês parcial (*) conta só até a data de referência dos dados. “—” = sem dados (diferente de zero).',
-    'P.A.: base gerencial FIXA de 29 postos em todos os meses de 2025 e 2026 (inclusive nov e dez/2026): consolidado da operação = total de senhas ÷ (29 × dias úteis). Posto individual e recortes (supervisor/cluster): P.A. = 1 por posto com dados.',
+    'P.A.: consolidado da operação = total de senhas ÷ (P.A. × dias úteis), com P.A. = 29 em todos os meses de 2025 e 2026, exceto nov/2026 = 30 (Guarus e Parque Mambucaba funcionaram simultaneamente); dez/2026 volta a 29. Posto individual e recortes (supervisor/cluster): P.A. = 1 por posto com dados.',
     `Comparativo anual: ${prdHistTxtCurto(2024)} é média mensal histórica oficial; ${(R.anual.find(x => x.ano === 2025 && x.comparavel) || {}).rot ? '2025 compara os MESMOS meses de ' + R.ano + ' (' + R.anual.find(x => x.ano === 2025).rot.replace('2025 (', '').replace(')', '') + '), com as senhas mensais oficiais de 2025' : prdHistTxtCurto(2025) + ' é média mensal histórica oficial'}; ${R.ano}: média mensal = total de senhas ÷ meses com dados${ult ? ` (${ult.meses.length} meses, parcial incluído)` : ''}. Os quadros anuais e o mês vigente refletem a operação inteira, independentemente dos meses marcados na tabela.`,
     'Cluster = classificação do cadastro do posto (4Hrs, 6Hrs, 8Hrs); só classifica, não entra na fórmula. Produtividade por Cluster = total de senhas ÷ soma de (P.A. × dias úteis) dos postos do cluster, acumulado de ' + R.clusters.ano + ', independente dos meses marcados na tabela.',
     ...(R.pend.length ? [`Atenção: ${R.pend.map(r => PRD_ABREV[+r.slice(5, 7)] + '/' + r.slice(0, 4)).join(', ')} sem data de referência identificada — produtividade desse(s) mês(es) não calculada.`] : [])
@@ -34472,7 +34472,7 @@ function prrAutoRgDesenhar(x, X, Y, W, H, a, F) {
   a.cards.slice(2).forEach((c, i) => { const cy = top + i * (chH + gapC);
     x.fillStyle = c.dest ? '#fbf4d9' : '#f1f1f9'; x.fillRect(gx, cy, cwCards, chH); if (c.dest) { x.strokeStyle = '#C9A227'; x.lineWidth = 3; x.strokeRect(gx + 1.5, cy + 1.5, cwCards - 3, chH - 3); }
     x.textAlign = 'center'; x.font = `700 14px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#4a4a60'; x.fillText(c.rot.toUpperCase(), gx + cwCards / 2, cy + chH * 0.28);
-    x.font = `800 44px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#1b1b2a'; x.fillText(prdAutoRgFmt(c), gx + cwCards / 2, cy + chH * 0.62);
+    x.font = `800 34px ${F}`; x.fillStyle = c.dest ? '#7a5d08' : '#1b1b2a'; x.fillText(prdAutoRgFmt(c), gx + cwCards / 2, cy + chH * 0.62);
     x.font = `500 12px ${F}`; x.fillStyle = '#6a6a80'; x.fillText(c.dest ? '2026 sobre 2025, mesmo período' : 'senhas (2026 − 2025)', gx + cwCards / 2, cy + chH * 0.88); });
   // gráfico à esquerda: 2 barras (acumulado 2025 × 2026)
   const py0 = top + 34, py1 = bot - 30, ph = py1 - py0, slot = cwChart / 2, bw = Math.min(130, slot * 0.5), mx = Math.max(a.t25, a.t26, 1);
@@ -34590,7 +34590,7 @@ async function prrDesenhar(g, escala) {
   g.cards.forEach(cd => {
     const cx = PAD + G.wc + G.gap, cy = y, cw = G.wv; x.fillStyle = '#f1f1f9'; x.fillRect(cx, cy, cw, GH); x.fillStyle = cd.cor; x.fillRect(cx, cy, cw, 36);
     { let f = 16; x.font = `800 ${f}px ${F}`; while (f > 10 && x.measureText(cd.titulo).width > cw - 24) { f--; x.font = `800 ${f}px ${F}`; } txt(cd.titulo, cx + 14, cy + 18, `800 ${f}px ${F}`, '#ffffff', 'left'); }
-    const iw = cw / 2, ih = (GH - 36) / 2; cd.itens.forEach((it, i) => { const ix = cx + (i % 2) * iw + iw / 2, iy = cy + 36 + Math.floor(i / 2) * ih; txt(it.rot, ix, iy + ih * 0.30, `600 13px ${F}`, '#4a4a60'); txt(prdFmtCel(it), ix, iy + ih * 0.66, `800 30px ${F}`, '#1b1b2a'); });
+    const iw = cw / 2, ih = (GH - 36) / 2; cd.itens.forEach((it, i) => { const ix = cx + (i % 2) * iw + iw / 2, iy = cy + 36 + Math.floor(i / 2) * ih; txt(it.rot, ix, iy + ih * 0.30, `600 13px ${F}`, '#4a4a60'); txt(prdFmtCel(it), ix, iy + ih * 0.66, `800 23px ${F}`, '#1b1b2a'); });
   });
   y += GH + gap;
   if (g.graf.mensal) { prrGrafico(x, PAD, y, wTab, GH + 10, g.graf.mensal, F); y += GH + 10 + gap; }
@@ -34663,7 +34663,7 @@ async function prrMontarExcel(g, ExcelJS) {
       cd.itens.forEach((it, i) => { const { c1, c2 } = grupo(i); ws.getCell(r, c1).value = it.rot; merge(r, c1, c2); putVal(ws.getCell(r + 1, c1), it); merge(r + 1, c1, c2);
         for (let c = c1; c <= c2; c++) { ws.getCell(r, c).fill = fill('#F1F1F9'); ws.getCell(r + 1, c).fill = fill('#F1F1F9'); ws.getCell(r, c).border = brd; ws.getCell(r + 1, c).border = brd; }
         ws.getCell(r, c1).font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF4A4A60' } }; ws.getCell(r, c1).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-        ws.getCell(r + 1, c1).font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FF1B1B2A' } }; });
+        ws.getCell(r + 1, c1).font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF1B1B2A' } }; });
       r += 3;
     }); }
   { const C = g.clusters; ws.getRow(r).height = 24; ws.getCell(r, 1).value = C.titulo; merge(r, 1, nCols); for (let c = 1; c <= nCols; c++) ws.getCell(r, c).fill = fill('#1F1F33');
@@ -34687,7 +34687,7 @@ async function prrMontarExcel(g, ExcelJS) {
       cell.numFmt = c.t === 'pct' ? '+0.0"%";-0.0"%"' : c.t === 'sinal' ? '+#,##0;-#,##0' : '#,##0';
       for (let k = c1; k <= c2; k++) { ws.getCell(r, k).fill = fill(fl); ws.getCell(r + 1, k).fill = fill(fl); ws.getCell(r, k).border = brd; ws.getCell(r + 1, k).border = brd; }
       ws.getCell(r, c1).font = { name: 'Calibri', size: 9, bold: true, color: { argb: c.dest ? 'FF7A5D08' : 'FF4A4A60' } }; ws.getCell(r, c1).alignment = { horizontal: 'center', vertical: 'middle' };
-      cell.font = { name: 'Calibri', size: 15, bold: true, color: { argb: c.dest ? 'FF7A5D08' : 'FF1B1B2A' } }; cell.alignment = { horizontal: 'center', vertical: 'middle' }; });
+      cell.font = { name: 'Calibri', size: 12, bold: true, color: { argb: c.dest ? 'FF7A5D08' : 'FF1B1B2A' } }; cell.alignment = { horizontal: 'center', vertical: 'middle' }; });
     r += 3;
     // tabela mês a mês (valores numéricos; "—" = sem informação, nunca zero)
     ws.getRow(r).height = 20; ['Mês', 'Auto RG 2025', 'Auto RG 2026', 'Diferença', 'Variação %'].forEach((t, i) => { const c = [1, 2, 3, 4, 5][i]; const cell = ws.getCell(r, c); cell.value = t; cell.fill = fill('#ECECF6'); cell.border = brd; cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF2A2A3E' } }; cell.alignment = { horizontal: i ? 'center' : 'left', vertical: 'middle', indent: i ? 0 : 1 }; }); r++;
