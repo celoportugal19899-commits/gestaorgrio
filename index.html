@@ -659,6 +659,29 @@ const PosCanalLabels = {
   input:checked + .slider{background-color:var(--accent);}
   input:checked + .slider:before{transform:translateX(22px);}
 
+  /* ═══ INVENTÁRIO ═══ */
+  .inv-filtros{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px;}
+  .inv-filtros .form-select,.inv-sel{width:auto;min-width:160px;padding:8px 12px;font-size:13px;}
+  .inv-busca{flex:1;min-width:240px;max-width:460px;padding:8px 12px;font-size:13px;}
+  .inv-chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text2);cursor:pointer;}
+  .inv-ms{position:relative;} .inv-ms-btn{text-align:left;cursor:pointer;white-space:nowrap;}
+  .inv-ms-panel{position:absolute;z-index:60;top:100%;left:0;margin-top:4px;min-width:250px;max-height:330px;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 8px 24px rgba(0,0,0,.35);padding:6px;}
+  .inv-ms-op{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:13px;cursor:pointer;border-radius:6px;} .inv-ms-op:hover{background:var(--surface2);}
+  .inv-ms-todos{border-bottom:1px solid var(--border);margin-bottom:4px;} .inv-ms-grp{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);padding:8px 8px 2px;}
+  .inv-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;}
+  .inv-tb{width:100%;border-collapse:collapse;font-size:13px;} .inv-tb th{text-align:left;padding:9px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);border-bottom:1px solid var(--border);white-space:nowrap;}
+  .inv-tb td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle;} .inv-tb tr:hover td{background:rgba(127,127,127,.06);}
+  .inv-baixado td{opacity:.55;} .inv-revisar td{background:rgba(245,158,11,.08);}
+  .inv-bd{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:700;}
+  .inv-bd-operante{background:rgba(34,197,94,.15);color:var(--green);} .inv-bd-inoperante{background:rgba(239,68,68,.15);color:var(--red);}
+  .inv-bd-nao_informado{background:rgba(245,158,11,.15);color:var(--yellow);} .inv-bd-baixa{background:rgba(127,127,127,.2);color:var(--text2);} .inv-bd-conf{background:rgba(245,158,11,.15);color:var(--yellow);}
+  .inv-lupa{padding:3px 9px;} .inv-card{padding:16px 18px;margin-bottom:14px;} .inv-card h3{font-size:15px;margin-bottom:10px;}
+  .inv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;} .inv-ajuda{font-size:12px;color:var(--text3);margin-top:4px;}
+  .inv-hist{border-left:3px solid var(--accent);padding:6px 12px;margin-bottom:10px;font-size:13px;} .inv-hist ul{margin:4px 0 0 18px;padding:0;} .inv-hist-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+  .inv-h4{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin:12px 0 4px;} .inv-exp-grp{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 12px;}
+  .inv-tb select{min-width:185px;padding:6px 8px;font-size:12px;width:auto;} .inv-mini{padding:5px 8px;font-size:12px;min-width:110px;} .inv-lista{margin:4px 0 0 18px;font-size:12px;color:var(--text2);}
+  @media(max-width:700px){.inv-busca{max-width:none;min-width:100%;} .inv-ms-panel{min-width:230px;}}
+
   /* ═══ AGENDA OPERACIONAL ═══ */
   :root{--ag-op:#38bdf8;--ag-q:#f59e0b;}
   .ag-tabs{display:flex;gap:4px;margin-bottom:18px;border-bottom:1px solid var(--border);}
@@ -1090,6 +1113,12 @@ const PosCanalLabels = {
         <div class="sidebar-item" id="nav-agenda" onclick="showView('agenda-operacional',this)"><span class="icon">📅</span> Agenda Operacional</div>
       </div>
     </div>
+    <div id="nav-inv-section" style="display:none">
+      <div class="sidebar-section">
+        <div class="sidebar-section-label">Patrimônio</div>
+        <div class="sidebar-item" id="nav-inv" onclick="showView('inventario',this)"><span class="icon">🖥️</span> Inventário</div>
+      </div>
+    </div>
     <div class="sidebar-footer">
       <div id="notif-panel" class="notif-panel">
         <div class="notif-header"><span class="notif-header-title">🔔 Notificações</span><button class="notif-clear" onclick="markAllRead()">Marcar todas lidas</button></div>
@@ -1135,6 +1164,13 @@ const PosCanalLabels = {
     </div>
 
     <!-- AGENDA OPERACIONAL -->
+    <div id="view-inventario" class="view">
+      <div class="topbar">
+        <div class="page-header" style="margin:0"><h1>Inventário</h1><p>Equipamentos dos postos e das áreas administrativas</p></div>
+        <div class="topbar-actions" id="inv-top-acoes"></div>
+      </div>
+      <div id="inv-conteudo"></div>
+    </div>
     <div id="view-agenda-operacional" class="view">
       <div class="topbar">
         <div class="page-header" style="margin:0"><h1>Agenda Operacional</h1><p>Compromissos e atividades da equipe de gestão</p></div>
@@ -4700,6 +4736,7 @@ async function doLogout() {
   if (unsubPontos) unsubPontos();
   if (unsubIndevidos) unsubIndevidos();
   lzEncerrar();
+  if (typeof invReset === 'function') invReset();
   currentUser = null; allUsers = []; allTasks = []; _authSessaoWorker = false; _authSenhaSessao = null;
   _readyUsers = false; _readyTasks = false; _readyPostos = false;
   _indevidosTab = 'painel'; _indFiltroPosto = ''; _indFiltroServico = ''; _indPagina = 1;
@@ -4922,6 +4959,8 @@ function startApp() {
   if (_navCollabBko) _navCollabBko.style.display = (!isAdmin && !isPosto && !isSupervisor && podeVerControleBackoffice()) ? 'block' : 'none';
   const _navAgenda = document.getElementById('nav-agenda-section');
   if (_navAgenda) _navAgenda.style.display = podeVerAgenda() ? 'block' : 'none';
+  const _navInv = document.getElementById('nav-inv-section');
+  if (_navInv) _navInv.style.display = invPodeVer() ? 'block' : 'none';
   if (!isPosto) {
     unsubUsers = db.collection('users').onSnapshot(snap => {
       allUsers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -5209,6 +5248,7 @@ function _doRefreshCurrentView() {
   if (id === 'col-tasks') { renderCollabTasks(); renderColPropPendentes(); }
   if (id === 'adm-ponto') renderAdmPonto();
   if (id === 'agenda-operacional') agendaRender();
+  if (id === 'inventario') invRender();
   if (id === 'col-ponto') renderColPonto();
   if (id === 'adm-postos') renderAdmPostos();
   if (id === 'adm-indicadores') { (async()=>{ await initIndicadoresMesFiltro(); await renderIndicadores(); })(); }
@@ -5276,6 +5316,7 @@ function showView(name, el) {
   if (name === 'adm-diag-import') renderDiagImport();
   if (name === 'adm-pdca') renderPdca();
   if (name === 'agenda-operacional') agendaAbrir();
+  if (name === 'inventario') invAbrir();
   if (name === 'adm-qualidade') renderQualidadeDashboard();
   if (name === 'adm-operacao-dashboard') renderDashboardOperacional();
   if (name === 'adm-qualidade-reclamacoes') renderReclamacoes();
@@ -35203,6 +35244,815 @@ async function combRC_cliqueOutlook(ev, id) {
 // Congela o snapshot na aprovação (best-effort: nunca impede a aprovação).
 async function combRC_snapshotAprovacao(id) {
   try { const r = allRecargas.find(x => x.id === id); if (!r || (r.rc && r.rc.veiculo)) return null; const v = (await combVeicCarregar())[r.supervisorEmail]; return v ? combRC_montarSnap(r, v) : null; } catch (e) { console.warn('[RC] snapshot na aprovação:', e); return null; }
+}
+
+</script>
+<script>
+
+// ═══════════════════════════════════════════════════════════════════════
+// MÓDULO INVENTÁRIO DE EQUIPAMENTOS (novo, isolado — prefixo inv / INV_)
+//  • Coleções: inventario_equipamentos, inventario_historico (imutável), inventario_numeros (trava de patrimônio)
+//  • Sem listeners permanentes: 1 leitura da coleção ao abrir (cache em memória); histórico sob demanda
+//  • Fotos: R2 via Worker já existente (uploadArquivoR2 / _cnBuscarBlobR2); Firestore guarda só metadados
+//  • Não altera Incidências nem qualquer outro módulo
+// ═══════════════════════════════════════════════════════════════════════
+const INV_TIPOS = [['desktop_mesa', 'Desktop Mesa'], ['desktop_totem', 'Desktop Totem de Senhas'], ['desktop_autoatendimento', 'Desktop Autoatendimento'], ['desktop_painel', 'Desktop Painel'], ['impressora', 'Impressora'], ['scanner_mesa', 'Scanner de Mesa'], ['maquina_cartao', 'Máquina de Cartão'], ['ventilador', 'Ventilador'], ['ar_condicionado', 'Ar-Condicionado']];
+const INV_STATUS = [['operante', 'Operante'], ['inoperante', 'Inoperante'], ['nao_informado', 'Não informado']];
+const INV_ADMIN_LOCAIS = [['BACKOFFICE', 'Backoffice'], ['QUALIDADE', 'Qualidade']];
+const INV_COLUNAS = [['posto', 'Posto / localização'], ['supervisor', 'Supervisor'], ['equipamento', 'Equipamento'], ['posicao', 'Posição'], ['numero', 'Número patrimonial / ID'], ['status', 'Status'], ['obs', 'Observação'], ['atualizacao', 'Última atualização'], ['atualizadoPor', 'Atualizado por']];
+const INV_COLUNAS_PADRAO = ['posto', 'supervisor', 'equipamento', 'posicao', 'numero', 'status', 'obs', 'atualizacao'];
+const INV_FOTO_MAX_PX = 1280;
+let _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false };
+let _invDocListener = false;
+
+function invReset() {
+  if (_inv && _inv.fotoBlobUrl) { try { URL.revokeObjectURL(_inv.fotoBlobUrl); } catch (e) { } }
+  _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false };
+  const v = document.getElementById('inv-conteudo'); if (v) v.innerHTML = '';
+  ['modal-inv-form', 'modal-inv-hist', 'modal-inv-foto', 'modal-inv-imp', 'modal-inv-exp'].forEach(id => { const m = document.getElementById(id); if (m) m.remove(); });
+}
+
+// ── Permissões (perfis reais do sistema: role admin; supervisores = mesma lista usada nas regras; Jovem Aprendiz = cargo) ──
+function _invJovem(u) { return !!u && String(u.cargo || '').toLowerCase().includes('jovem aprendiz'); }
+function invNivel(u) {
+  u = u || (typeof currentUser !== 'undefined' ? currentUser : null);
+  if (!u || u.role === 'posto' || u.ativo === false || _invJovem(u)) return 0;
+  if (u.role === 'admin') return 3;
+  if (SUPERVISORES_CAIXA.includes(String(u.email || '').toLowerCase())) return 2;
+  return 1;
+}
+function invPodeVer() { return invNivel() >= 1; }
+function invPodeEditar() { return invNivel() >= 2; }
+function invEhAdm() { return invNivel() >= 3; }
+
+// ── Utilitários ──
+const _invEsc = s => csrEsc(s);
+const _invNorm = s => String(s == null ? '' : s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+function invNumNorm(s) { return _invNorm(s).replace(/[^A-Z0-9]/g, ''); }
+function invTipoRotulo(k) { const t = INV_TIPOS.find(x => x[0] === k); return t ? t[1] : (k || '—'); }
+function invStatusRotulo(k) { const t = INV_STATUS.find(x => x[0] === k); return t ? t[1] : 'Não informado'; }
+function invGerarIdInterno() { return 'INV-' + Date.now().toString(36).toUpperCase().slice(-5) + Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3); }
+function invFmtData(v) {
+  const ms = (typeof _lzTs === 'function') ? _lzTs(v) : 0; if (!ms) return '—';
+  const d = new Date(ms); const p = n => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+// O cadastro traz o supervisor em formatos diferentes (“Leonardo Costa”, “Victor Simões”, “Leonardo”): normaliza pelo primeiro nome
+function invSupNorm(v) { const p = String(v || '').trim().split(/\s+/)[0] || ''; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ''; }
+// Locais = cadastro oficial de postos (prdRegistro, sem Posto Teste) + localizações administrativas (separadas)
+function invLocais() {
+  const out = [];
+  try { prdRegistro().forEach(p => out.push({ key: p.canon, nome: p.nome, grupo: 'posto', sup: invSupNorm(p.sup) })); } catch (e) { }
+  INV_ADMIN_LOCAIS.forEach(([k, n]) => out.push({ key: k, nome: n, grupo: 'admin', sup: 'Administrativo' }));
+  return out;
+}
+function invLocal(key) { return invLocais().find(l => l.key === key) || { key, nome: key || '—', grupo: 'posto', sup: '' }; }
+function invSupDe(key) { const l = invLocal(key); return l.grupo === 'admin' ? 'Administrativo' : (l.sup || '—'); }
+function invItem(id) { return (_inv.itens || []).find(i => i.id === id) || null; }
+function invIdent(i) { return i.numero || i.idInterno || i.id; }
+
+// ── Carga (1 leitura, cache em memória; sem listener) ──
+async function invCarregar(forcar) {
+  if (!invPodeVer()) return;
+  if (_inv.itens && !forcar) return;
+  return _compartilhar('inv|itens', async () => {
+    _inv.carregando = true; _inv.erro = '';
+    try {
+      const snap = await db.collection('inventario_equipamentos').get();
+      _inv.itens = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    } catch (e) {
+      _inv.itens = _inv.itens || [];
+      _inv.erro = (e && e.code === 'permission-denied') ? 'Sem permissão para consultar o Inventário.' : 'Não foi possível carregar o Inventário (verifique a conexão e tente novamente).';
+    } finally { _inv.carregando = false; }
+    invRender();
+  });
+}
+function invAbrir() {
+  const c = document.getElementById('inv-conteudo'); if (!c) return;
+  if (!invPodeVer()) { c.innerHTML = '<div class="card" style="padding:24px;color:var(--text2)">Você não tem acesso ao módulo Inventário.</div>'; toast('Você não tem acesso ao módulo Inventário.', 'err'); return; }
+  invRender();
+  invCarregar(false);
+}
+
+// ── Render principal ──
+function invRender() {
+  const c = document.getElementById('inv-conteudo'); if (!c) return;
+  if (!invPodeVer()) { c.innerHTML = '<div class="card" style="padding:24px;color:var(--text2)">Você não tem acesso ao módulo Inventário.</div>'; return; }
+  const ed = invPodeEditar();
+  if (!ed && _inv.aba !== 'painel') _inv.aba = 'painel';
+  const topAcoes = document.getElementById('inv-top-acoes');
+  if (topAcoes) topAcoes.innerHTML = `<button class="btn btn-secondary" onclick="invAbrirExport()">📥 Exportar Inventário</button>${invEhAdm() ? '<button class="btn btn-secondary" onclick="invAbrirImport()">⬆️ Importar planilha</button>' : ''}`;
+  const abas = `<div class="ag-tabs"><button class="ag-tab ${_inv.aba === 'painel' ? 'active' : ''}" onclick="invAba('painel')">📊 Painel do Inventário</button>${ed ? `<button class="ag-tab ${_inv.aba === 'cadastro' ? 'active' : ''}" onclick="invAba('cadastro')">🛠 Cadastro e Movimentações</button>` : ''}</div>`;
+  const aviso = _inv.erro ? `<div class="card" style="padding:12px 16px;margin-bottom:12px;border-color:var(--red);color:var(--red)">${_invEsc(_inv.erro)} <button class="btn btn-sm btn-secondary" onclick="invCarregar(true)">Tentar novamente</button></div>` : '';
+  const aguarda = (_inv.itens === null) ? '<div style="color:var(--text3);padding:20px">Carregando inventário…</div>' : '';
+  c.innerHTML = abas + aviso + (_inv.itens === null ? aguarda : (_inv.aba === 'painel' ? '<div id="inv-pane-painel"></div>' : '<div id="inv-pane-cadastro"></div>'));
+  if (_inv.itens === null) return;
+  if (_inv.aba === 'painel') invRenderPainel(); else invRenderCadastro();
+}
+function invAba(a) { _inv.aba = a; invRender(); }
+
+// ── Filtros ──
+function invOpcoesPostos() { const L = invLocais(); return L.map(l => ({ v: l.key, l: l.nome, g: l.grupo === 'admin' ? 'Administrativo' : 'Postos' })); }
+function invOpcoesSups() { return [{ v: 'Leonardo', l: 'Leonardo' }, { v: 'Victor', l: 'Victor' }, { v: 'Administrativo', l: 'Administrativo (Backoffice/Qualidade)' }]; }
+function invOpcoesTipos() { return INV_TIPOS.map(([v, l]) => ({ v, l })); }
+function invFiltrados(f, opt) {
+  f = f || _inv.f; opt = opt || {};
+  const termo = _invNorm(f.busca);
+  return (_inv.itens || []).filter(i => {
+    const baixado = i.ativo === false;
+    if (baixado && !f.baixados) return false;
+    if (f.postos && !f.postos.has(i.local)) return false;
+    if (f.sups && !f.sups.has(invSupDe(i.local))) return false;
+    if (f.tipos && !f.tipos.has(i.tipo)) return false;
+    if (f.status && (baixado ? false : (i.status || 'nao_informado') !== f.status)) return false;
+    if (termo) {
+      const hay = _invNorm([i.numero, i.idInterno, invLocal(i.local).nome, invTipoRotulo(i.tipo), i.posicao, i.obs].join(' | '));
+      if (!hay.includes(termo)) return false;
+    }
+    return true;
+  }).sort((a, b) => invLocal(a.local).nome.localeCompare(invLocal(b.local).nome, 'pt-BR') || String(a.tipo).localeCompare(String(b.tipo)) || String(a.posicao || '').localeCompare(String(b.posicao || ''), 'pt-BR'));
+}
+function invMsHtml(key, titulo, opcoes, sel) {
+  const todos = !sel || sel.size === opcoes.length;
+  const grupos = []; opcoes.forEach(o => { const g = o.g || ''; let G = grupos.find(x => x.g === g); if (!G) { G = { g, o: [] }; grupos.push(G); } G.o.push(o); });
+  return `<div class="inv-ms" id="inv-ms-${key}">
+    <button type="button" class="form-select inv-ms-btn" onclick="invMsAbrir('${key}',event)"><span id="inv-ms-rot-${key}">${_invEsc(invMsRotulo(titulo, opcoes, sel))}</span> ▾</button>
+    <div class="inv-ms-panel" id="inv-ms-panel-${key}" style="display:none">
+      <label class="inv-ms-op inv-ms-todos"><input type="checkbox" ${todos ? 'checked' : ''} onchange="invMsTodos('${key}',this.checked)"> <b>Selecionar todos</b></label>
+      ${grupos.map(G => `${G.g ? `<div class="inv-ms-grp">${_invEsc(G.g)}</div>` : ''}${G.o.map(o => `<label class="inv-ms-op"><input type="checkbox" data-ms="${key}" value="${_invEsc(o.v)}" ${(!sel || sel.has(o.v)) ? 'checked' : ''} onchange="invMsMarcar('${key}')"> ${_invEsc(o.l)}</label>`).join('')}`).join('')}
+    </div></div>`;
+}
+function invMsRotulo(titulo, opcoes, sel) { if (!sel || sel.size === opcoes.length) return `${titulo}: todos`; if (sel.size === 0) return `${titulo}: nenhum`; return `${titulo}: ${sel.size} selecionado(s)`; }
+const _INV_MS = { postos: ['Posto', invOpcoesPostos], sups: ['Supervisor', invOpcoesSups], tipos: ['Equipamento', invOpcoesTipos] };
+function invMsAbrir(key, ev) {
+  if (ev) ev.stopPropagation();
+  document.querySelectorAll('.inv-ms-panel').forEach(p => { if (p.id !== 'inv-ms-panel-' + key) p.style.display = 'none'; });
+  const p = document.getElementById('inv-ms-panel-' + key); if (p) p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  if (!_invDocListener) { _invDocListener = true; document.addEventListener('click', e => { if (!e.target.closest || !e.target.closest('.inv-ms')) document.querySelectorAll('.inv-ms-panel').forEach(p => p.style.display = 'none'); }); }
+}
+function _invMsAplicar(key, set) {
+  const [titulo, fn] = _INV_MS[key]; const ops = fn();
+  _inv.f[key] = (set.size === ops.length) ? null : set;
+  const rot = document.getElementById('inv-ms-rot-' + key); if (rot) rot.textContent = invMsRotulo(titulo, ops, _inv.f[key]);
+  invAtualizaResultado();
+}
+function invMsMarcar(key) {
+  const set = new Set([...document.querySelectorAll(`input[data-ms="${key}"]:checked`)].map(i => i.value));
+  const [, fn] = _INV_MS[key]; const todos = document.querySelector(`#inv-ms-panel-${key} .inv-ms-todos input`); if (todos) todos.checked = set.size === fn().length;
+  _invMsAplicar(key, set);
+}
+function invMsTodos(key, marcado) {
+  document.querySelectorAll(`input[data-ms="${key}"]`).forEach(i => { i.checked = marcado; });
+  _invMsAplicar(key, marcado ? new Set(_INV_MS[key][1]().map(o => o.v)) : new Set());
+}
+function invFiltroCampo(campo, valor) { _inv.f[campo] = valor; invAtualizaResultado(); }
+function invLimparFiltros() { _inv.f = { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }; invRender(); }
+
+function invRenderPainel() {
+  const el = document.getElementById('inv-pane-painel'); if (!el) return;
+  const f = _inv.f;
+  el.innerHTML = `
+    <div class="inv-filtros">
+      ${invMsHtml('postos', 'Posto', invOpcoesPostos(), f.postos)}
+      ${invMsHtml('sups', 'Supervisor', invOpcoesSups(), f.sups)}
+      ${invMsHtml('tipos', 'Equipamento', invOpcoesTipos(), f.tipos)}
+      <select class="form-select inv-sel" id="inv-f-status" onchange="invFiltroCampo('status',this.value)"><option value="">Status: todos</option>${INV_STATUS.map(([v, l]) => `<option value="${v}" ${f.status === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input class="form-input inv-busca" id="inv-f-busca" placeholder="🔎 Buscar patrimônio, identificação, posto ou equipamento" value="${_invEsc(f.busca)}" oninput="invFiltroCampo('busca',this.value)">
+      <label class="inv-chk"><input type="checkbox" id="inv-f-baixados" ${f.baixados ? 'checked' : ''} onchange="invFiltroCampo('baixados',this.checked)"> mostrar baixados</label>
+      <button class="btn btn-sm btn-secondary" onclick="invLimparFiltros()">Limpar</button>
+    </div>
+    <div id="inv-cards" class="inv-cards"></div>
+    <div id="inv-tabela" style="overflow-x:auto"></div>`;
+  invAtualizaResultado();
+}
+function invAtualizaResultado() {
+  const cards = document.getElementById('inv-cards'), tab = document.getElementById('inv-tabela'); if (!cards || !tab) return;
+  const lista = invFiltrados();
+  const ativos = lista.filter(i => i.ativo !== false);
+  const cnt = s => ativos.filter(i => (i.status || 'nao_informado') === s).length;
+  const baixados = lista.length - ativos.length;
+  cards.innerHTML = `
+    <div class="stat-card"><div class="label">Total de equipamentos</div><div class="value" id="inv-c-total">${ativos.length}</div><div class="sub">${baixados ? `+ ${baixados} baixado(s) listado(s)` : 'conforme filtros'}</div></div>
+    <div class="stat-card"><div class="label">Operantes</div><div class="value" id="inv-c-op" style="color:var(--green)">${cnt('operante')}</div></div>
+    <div class="stat-card"><div class="label">Inoperantes</div><div class="value" id="inv-c-inop" style="color:var(--red)">${cnt('inoperante')}</div></div>
+    <div class="stat-card"><div class="label">Sem status informado</div><div class="value" id="inv-c-ni" style="color:var(--yellow)">${cnt('nao_informado')}</div></div>`;
+  if (!lista.length) { tab.innerHTML = `<div class="card" style="padding:22px;color:var(--text3);text-align:center">${(_inv.itens || []).length ? 'Nenhum equipamento encontrado com os filtros atuais.' : 'Nenhum equipamento cadastrado ainda.' + (invPodeEditar() ? ' Use “Cadastro e Movimentações” para incluir' + (invEhAdm() ? ' ou “Importar planilha” para a carga inicial.' : '.') : '')}</div>`; return; }
+  const ed = invPodeEditar();
+  tab.innerHTML = `<table class="inv-tb"><thead><tr><th>Posto</th><th>Equipamento</th><th>Posição</th><th>Número</th><th>Status</th><th>Foto</th><th>Ações</th></tr></thead><tbody>
+    ${lista.slice(0, 600).map(i => {
+      const baixado = i.ativo === false; const st = i.status || 'nao_informado';
+      const badge = baixado ? `<span class="inv-bd inv-bd-baixa" title="${_invEsc((i.baixa && i.baixa.motivo) || '')}">Baixado</span>` : `<span class="inv-bd inv-bd-${st}">${invStatusRotulo(st)}</span>`;
+      return `<tr class="${baixado ? 'inv-baixado' : ''}" data-id="${_invEsc(i.id)}">
+        <td>${_invEsc(invLocal(i.local).nome)}${i.aConfirmar ? ' <span class="inv-bd inv-bd-conf" title="Localização a confirmar">⚠ confirmar</span>' : ''}</td>
+        <td>${_invEsc(invTipoRotulo(i.tipo))}</td><td>${_invEsc(i.posicao || '—')}</td>
+        <td>${i.numero ? _invEsc(i.numero) : `<span style="color:var(--text3)" title="Sem número patrimonial — identificador interno">${_invEsc(i.idInterno || '—')}</span>`}</td>
+        <td>${badge}</td>
+        <td>${i.foto && i.foto.path ? `<button class="btn btn-sm btn-secondary inv-lupa" title="Ver foto" onclick="invVerFoto('${_invEsc(i.id)}')">🔍</button>` : '<span style="color:var(--text3)">—</span>'}</td>
+        <td style="white-space:nowrap"><button class="btn btn-sm btn-secondary" onclick="invAbrirHistorico('${_invEsc(i.id)}')">🕘 Histórico</button>${ed ? ` <button class="btn btn-sm btn-secondary" onclick="invAbrirForm('${_invEsc(i.id)}')">✏️ Editar</button> <button class="btn btn-sm btn-secondary" onclick="invAbrirTransferir('${_invEsc(i.id)}')">🔁 Transferir</button>` : ''}</td></tr>`;
+    }).join('')}</tbody></table>${lista.length > 600 ? `<div style="color:var(--text3);font-size:12px;padding:8px">Mostrando 600 de ${lista.length}. Refine os filtros.</div>` : ''}`;
+}
+
+// ── Cadastro e Movimentações ──
+function invSelLocais(id, sel, vazio) {
+  const L = invLocais();
+  return `<select class="form-select" id="${id}">${vazio ? '<option value="">Selecione…</option>' : ''}<optgroup label="Postos">${L.filter(l => l.grupo === 'posto').map(l => `<option value="${_invEsc(l.key)}" ${sel === l.key ? 'selected' : ''}>${_invEsc(l.nome)}</option>`).join('')}</optgroup><optgroup label="Administrativo">${L.filter(l => l.grupo === 'admin').map(l => `<option value="${_invEsc(l.key)}" ${sel === l.key ? 'selected' : ''}>${_invEsc(l.nome)}</option>`).join('')}</optgroup></select>`;
+}
+function invSelTipos(id, sel, vazio) { return `<select class="form-select" id="${id}">${vazio ? '<option value="">Selecione…</option>' : ''}${INV_TIPOS.map(([v, l]) => `<option value="${v}" ${sel === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; }
+function invSelStatus(id, sel) { return `<select class="form-select" id="${id}">${INV_STATUS.map(([v, l]) => `<option value="${v}" ${(sel || 'nao_informado') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; }
+function invFormCampos(p, i) {
+  i = i || {};
+  return `<div class="inv-grid">
+    <div><label class="form-label">Posto ou localização *</label>${invSelLocais(p + 'local', i.local, true)}<div class="inv-ajuda" id="${p}sup">Supervisor: ${i.local ? _invEsc(invSupDe(i.local)) : '—'}</div></div>
+    <div><label class="form-label">Tipo de equipamento *</label>${invSelTipos(p + 'tipo', i.tipo, true)}</div>
+    <div><label class="form-label">Posição</label><input class="form-input" id="${p}posicao" list="inv-posicoes" placeholder="Mesa 1, Mesa 2, Totem, Painel…" value="${_invEsc(i.posicao || '')}"></div>
+    <div><label class="form-label">Nº patrimonial / identificação</label><input class="form-input" id="${p}numero" placeholder="Ex.: BR000003014512 (vazio = ID interno)" value="${_invEsc(i.numero || '')}"></div>
+    <div><label class="form-label">Status</label>${invSelStatus(p + 'status', i.status)}</div>
+    <div style="grid-column:1/-1"><label class="form-label">Observação</label><textarea class="form-input" id="${p}obs" rows="2" maxlength="500">${_invEsc(i.obs || '')}</textarea></div>
+  </div><datalist id="inv-posicoes"><option value="Mesa 1"><option value="Mesa 2"><option value="Totem"><option value="Painel"></datalist>`;
+}
+function invLerForm(p) {
+  const g = id => { const e = document.getElementById(p + id); return e ? e.value : ''; };
+  return { local: g('local'), tipo: g('tipo'), posicao: g('posicao').trim(), numero: g('numero').trim(), status: g('status') || 'nao_informado', obs: g('obs').trim() };
+}
+function invRenderCadastro() {
+  const el = document.getElementById('inv-pane-cadastro'); if (!el) return;
+  const ativos = (_inv.itens || []).filter(i => i.ativo !== false).sort((a, b) => invLocal(a.local).nome.localeCompare(invLocal(b.local).nome, 'pt-BR'));
+  el.innerHTML = `
+    <div class="card inv-card"><h3>➕ Novo equipamento</h3>${invFormCampos('inv-n-', null)}
+      <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;align-items:center"><button class="btn btn-primary" id="inv-n-salvar" onclick="invSalvarNovo()">💾 Cadastrar</button><span class="inv-ajuda">Foto opcional (também pode ser anexada depois, ao editar).</span></div>
+      <div style="margin-top:10px"><label class="form-label">📷 Foto (opcional)</label><input type="file" id="inv-n-foto" accept="image/jpeg,image/png,image/webp"></div></div>
+    <div class="card inv-card"><h3>🔁 Transferir equipamento entre postos</h3>
+      <div class="inv-grid">
+        <div><label class="form-label">Equipamento</label><select class="form-select" id="inv-t-eq" onchange="invTrocaOrigem()"><option value="">Selecione…</option>${ativos.map(i => `<option value="${_invEsc(i.id)}">${_invEsc(invLocal(i.local).nome)} — ${_invEsc(invTipoRotulo(i.tipo))}${i.posicao ? ' (' + _invEsc(i.posicao) + ')' : ''} — ${_invEsc(invIdent(i))}</option>`).join('')}</select><div class="inv-ajuda" id="inv-t-orig"></div></div>
+        <div><label class="form-label">Destino</label>${invSelLocais('inv-t-dest', '', true)}</div>
+        <div style="grid-column:1/-1"><label class="form-label">Observação</label><input class="form-input" id="inv-t-obs" maxlength="300" placeholder="Opcional"></div>
+      </div><div style="margin-top:10px"><button class="btn btn-primary" id="inv-t-salvar" onclick="invTransferirForm()">🔁 Transferir</button> <span class="inv-ajuda">O número patrimonial é mantido; origem, destino, data e usuário ficam no histórico.</span></div></div>
+    <div class="card inv-card"><h3>🕘 Últimas movimentações</h3><div id="inv-ult"><button class="btn btn-sm btn-secondary" onclick="invCarregarUltimas()">Carregar últimas 30</button></div></div>`;
+}
+function invTrocaOrigem() { const i = invItem(document.getElementById('inv-t-eq').value); const o = document.getElementById('inv-t-orig'); if (o) o.textContent = i ? `Origem atual: ${invLocal(i.local).nome} · Supervisor: ${invSupDe(i.local)}` : ''; }
+document.addEventListener('change', e => { const t = e.target; if (t && t.id && /local$/.test(t.id) && t.id.startsWith('inv-')) { const s = document.getElementById(t.id.replace(/local$/, 'sup')); if (s) s.textContent = 'Supervisor: ' + (t.value ? invSupDe(t.value) : '—'); } });
+
+// ── Validação e gravação ──
+function invValidar(d) {
+  if (!d.local || !invLocais().some(l => l.key === d.local)) return 'Selecione o posto ou a localização.';
+  if (!INV_TIPOS.some(t => t[0] === d.tipo)) return 'Selecione o tipo de equipamento.';
+  if (!INV_STATUS.some(s => s[0] === d.status)) return 'Status inválido.';
+  if ((d.numero || '').length > 60) return 'Número patrimonial muito longo.';
+  if ((d.posicao || '').length > 60) return 'Posição muito longa.';
+  if ((d.obs || '').length > 500) return 'Observação muito longa (máx. 500).';
+  if (d.numero && !invNumNorm(d.numero)) return 'Número patrimonial inválido.';
+  return '';
+}
+function _invAutor() { return { por: currentUser.id, porNome: currentUser.name || currentUser.nome || currentUser.email || '', porEmail: currentUser.email || '' }; }
+const _INV_CAMPOS = [['tipo', 'Tipo'], ['local', 'Posto/localização'], ['posicao', 'Posição'], ['numero', 'Número'], ['status', 'Status'], ['obs', 'Observação'], ['aConfirmar', 'Localização a confirmar']];
+function _invValorLegivel(campo, v) {
+  if (campo === 'tipo') return invTipoRotulo(v); if (campo === 'local') return v ? invLocal(v).nome : '—'; if (campo === 'status') return invStatusRotulo(v);
+  if (campo === 'aConfirmar') return v ? 'sim' : 'não'; return v ? String(v) : '—';
+}
+function invDiff(antigo, novo) {
+  const out = [];
+  _INV_CAMPOS.forEach(([c, r]) => { const a = antigo[c] == null ? (c === 'aConfirmar' ? false : '') : antigo[c], b = novo[c] == null ? (c === 'aConfirmar' ? false : '') : novo[c]; if (a !== b) out.push({ campo: c, rotulo: r, de: _invValorLegivel(c, a), para: _invValorLegivel(c, b), deRaw: a, paraRaw: b }); });
+  return out;
+}
+function _invErroAmigavel(e) {
+  const c = e && (e.code || e.message || '');
+  if (String(e && e.message) === 'numero_duplicado') return 'Já existe um equipamento com este número patrimonial.';
+  if (String(c).includes('permission-denied')) return 'Sem permissão para gravar no Inventário.';
+  if (String(c).includes('unavailable') || String(c).includes('network')) return 'Falha de rede. Nada foi gravado — tente novamente.';
+  return 'Erro ao gravar: ' + (e && e.message ? e.message : e);
+}
+// Criação: equipamento + trava de patrimônio + histórico numa única transação
+async function invCriar(d) {
+  const erro = invValidar(d); if (erro) throw new Error(erro);
+  if (!invPodeEditar()) throw new Error('Sem permissão.');
+  const ref = db.collection('inventario_equipamentos').doc();
+  const hRef = db.collection('inventario_historico').doc();
+  const norm = d.numero ? invNumNorm(d.numero) : '';
+  const aut = _invAutor(); const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const doc = { tipo: d.tipo, local: d.local, posicao: d.posicao || '', numero: d.numero || '', numeroNorm: norm, idInterno: d.numero ? '' : invGerarIdInterno(), status: d.status, obs: d.obs || '', ativo: true, aConfirmar: !!d.aConfirmar, foto: null, criadoEm: ts, criadoPor: aut.por, atualizadoEm: ts, atualizadoPor: aut.por, atualizadoPorNome: aut.porNome };
+  if (d.origemImport) doc.origemImport = d.origemImport;
+  await db.runTransaction(async tx => {
+    if (norm) { const l = await tx.get(db.collection('inventario_numeros').doc(norm)); if (l.exists) throw new Error('numero_duplicado'); tx.set(db.collection('inventario_numeros').doc(norm), { equipId: ref.id, numero: d.numero, em: ts, por: aut.por }); }
+    tx.set(ref, doc);
+    tx.set(hRef, { equipId: ref.id, ident: d.numero || doc.idInterno, tipo: 'criacao', alteracoes: [], destino: invLocal(d.local).nome, obs: d.obs || '', em: ts, por: aut.por, porNome: aut.porNome, porEmail: aut.porEmail });
+  });
+  const novo = { id: ref.id, ...doc, criadoEm: Date.now(), atualizadoEm: Date.now() };
+  (_inv.itens = _inv.itens || []).push(novo); delete _inv.hist[ref.id];
+  return novo;
+}
+// Edição / transferência / status / baixa: atualiza + histórico (+ trava) atomicamente
+async function invAtualizar(id, d, opt) {
+  opt = opt || {};
+  const atual = invItem(id); if (!atual) throw new Error('Equipamento não encontrado.');
+  if (!invPodeEditar()) throw new Error('Sem permissão.');
+  const novo = Object.assign({}, atual, d);
+  const erro = invValidar(novo); if (erro) throw new Error(erro);
+  const alt = invDiff(atual, novo);
+  if (!alt.length && !opt.baixa && !opt.reativar) throw new Error('Nenhuma alteração para salvar.');
+  const normA = atual.numeroNorm || '', normN = novo.numero ? invNumNorm(novo.numero) : '';
+  const aut = _invAutor(); const ts = firebase.firestore.FieldValue.serverTimestamp();
+  let tipoHist = 'edicao';
+  if (alt.some(a => a.campo === 'local')) tipoHist = 'transferencia'; else if (alt.some(a => a.campo === 'status')) tipoHist = 'status'; else if (alt.some(a => ['numero', 'posicao', 'tipo'].includes(a.campo))) tipoHist = 'edicao';
+  const upd = { tipo: novo.tipo, local: novo.local, posicao: novo.posicao || '', numero: novo.numero || '', numeroNorm: normN, status: novo.status, obs: novo.obs || '', aConfirmar: !!novo.aConfirmar, atualizadoEm: ts, atualizadoPor: aut.por, atualizadoPorNome: aut.porNome };
+  if (normN && !atual.numero) upd.idInterno = atual.idInterno || '';
+  if (!normN && !atual.idInterno) upd.idInterno = invGerarIdInterno();
+  let baixaObj = null;
+  if (opt.baixa) { if (!opt.baixa.motivo || !opt.baixa.motivo.trim()) throw new Error('Informe o motivo da baixa.'); tipoHist = 'baixa'; baixaObj = { motivo: opt.baixa.motivo.trim().slice(0, 300), em: ts, por: aut.por, porNome: aut.porNome }; upd.ativo = false; upd.baixa = baixaObj; }
+  if (opt.reativar) { tipoHist = 'reativacao'; upd.ativo = true; upd.baixa = null; }
+  const hRef = db.collection('inventario_historico').doc();
+  const hist = { equipId: id, ident: novo.numero || upd.idInterno || atual.idInterno || id, tipo: tipoHist, alteracoes: alt.map(a => ({ campo: a.campo, rotulo: a.rotulo, de: a.de, para: a.para })), origem: alt.some(a => a.campo === 'local') ? invLocal(atual.local).nome : '', destino: alt.some(a => a.campo === 'local') ? invLocal(novo.local).nome : '', obs: opt.obs || (opt.baixa ? opt.baixa.motivo : '') || '', em: ts, por: aut.por, porNome: aut.porNome, porEmail: aut.porEmail };
+  await db.runTransaction(async tx => {
+    if (normN !== normA) {
+      if (normN) { const l = await tx.get(db.collection('inventario_numeros').doc(normN)); if (l.exists && (l.data() || {}).equipId !== id) throw new Error('numero_duplicado'); }
+    }
+    if (normN !== normA) {
+      if (normN) tx.set(db.collection('inventario_numeros').doc(normN), { equipId: id, numero: novo.numero, em: ts, por: aut.por });
+      if (normA) tx.delete(db.collection('inventario_numeros').doc(normA));
+    }
+    tx.update(db.collection('inventario_equipamentos').doc(id), upd);
+    tx.set(hRef, hist);
+  });
+  Object.assign(atual, upd, { atualizadoEm: Date.now() }); if (opt.baixa) atual.baixa = { motivo: baixaObj.motivo, em: Date.now(), porNome: aut.porNome }; if (opt.reativar) atual.baixa = null;
+  delete _inv.hist[id];
+  return atual;
+}
+
+async function invSalvarNovo() {
+  const btn = document.getElementById('inv-n-salvar'); if (btn && btn.disabled) return;
+  const d = invLerForm('inv-n-');
+  const erro = invValidar(d); if (erro) { toast(erro, 'err'); return; }
+  if (btn) btn.disabled = true;
+  const inpF = document.getElementById('inv-n-foto'); const arq = inpF && inpF.files && inpF.files[0];
+  try {
+    const novo = await invCriar(d); let fotoErro = null;
+    if (arq) { try { await invGravarFoto(novo.id, arq); } catch (ef) { fotoErro = ef; } }
+    invRenderCadastro(); invAtualizaResultado();
+    if (fotoErro) toast('Equipamento cadastrado, mas a foto não foi enviada. ' + _invMsgFoto(fotoErro).replace(' O cadastro não foi alterado.', '') + ' Anexe-a em ✏️ Editar.', 'err');
+    else toast(arq ? 'Equipamento cadastrado com foto.' : 'Equipamento cadastrado.', 'ok');
+  }
+  catch (e) { toast(_invErroAmigavel(e), 'err'); }
+  finally { const b = document.getElementById('inv-n-salvar'); if (b) b.disabled = false; }
+}
+async function invTransferirForm() {
+  const id = document.getElementById('inv-t-eq').value, dest = document.getElementById('inv-t-dest').value, obs = document.getElementById('inv-t-obs').value.trim();
+  await invExecTransferir(id, dest, obs, 'inv-t-salvar', () => { invRenderCadastro(); });
+}
+async function invExecTransferir(id, dest, obs, btnId, depois) {
+  const i = invItem(id);
+  if (!i) { toast('Selecione o equipamento.', 'err'); return; }
+  if (!dest) { toast('Selecione o posto de destino.', 'err'); return; }
+  if (dest === i.local) { toast('O destino é o mesmo posto de origem.', 'err'); return; }
+  const btn = document.getElementById(btnId); if (btn) btn.disabled = true;
+  try { await invAtualizar(id, { local: dest }, { obs }); toast('Equipamento transferido. Histórico registrado.', 'ok'); if (depois) depois(); invAtualizaResultado(); }
+  catch (e) { toast(_invErroAmigavel(e), 'err'); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+// ── Modais ──
+function invModal(id, titulo, corpo, largura) {
+  let m = document.getElementById(id);
+  if (!m) { m = document.createElement('div'); m.className = 'modal-overlay'; m.id = id; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal" style="max-width:${largura || 720}px;width:96vw;max-height:92vh;overflow-y:auto"><div class="modal-header"><div class="modal-title">${titulo}</div><button class="close-btn" onclick="invFecharModal('${id}')">✕</button></div>${corpo}</div>`;
+  m.classList.add('open'); return m;
+}
+function invFecharModal(id) {
+  if (id === 'modal-inv-foto' && _inv.fotoBlobUrl) { try { URL.revokeObjectURL(_inv.fotoBlobUrl); } catch (e) { } _inv.fotoBlobUrl = null; }
+  closeModal(id);
+}
+function invAbrirTransferir(id) {
+  const i = invItem(id); if (!i || !invPodeEditar()) return;
+  invModal('modal-inv-form', '🔁 Transferir equipamento', `
+    <div class="inv-ajuda" style="margin-bottom:10px">${_invEsc(invTipoRotulo(i.tipo))}${i.posicao ? ' · ' + _invEsc(i.posicao) : ''} · <b>${_invEsc(invIdent(i))}</b><br>Origem: ${_invEsc(invLocal(i.local).nome)} (Supervisor: ${_invEsc(invSupDe(i.local))})</div>
+    <label class="form-label">Destino *</label>${invSelLocais('inv-mt-dest', '', true)}
+    <label class="form-label" style="margin-top:10px">Observação</label><input class="form-input" id="inv-mt-obs" maxlength="300" placeholder="Opcional">
+    <div style="display:flex;gap:10px;margin-top:14px"><button class="btn btn-secondary" style="flex:1" onclick="invFecharModal('modal-inv-form')">Cancelar</button><button class="btn btn-primary" style="flex:1" id="inv-mt-salvar" onclick="invExecTransferir('${_invEsc(id)}',document.getElementById('inv-mt-dest').value,document.getElementById('inv-mt-obs').value.trim(),'inv-mt-salvar',()=>invFecharModal('modal-inv-form'))">🔁 Transferir</button></div>`, 520);
+}
+function invAbrirForm(id) {
+  const i = invItem(id); if (!i || !invPodeEditar()) return;
+  const baixado = i.ativo === false;
+  invModal('modal-inv-form', '✏️ Editar equipamento', `
+    ${baixado ? `<div class="card" style="padding:10px 14px;margin-bottom:10px;border-color:var(--red);font-size:13px">⛔ Equipamento baixado${i.baixa && i.baixa.motivo ? ': ' + _invEsc(i.baixa.motivo) : ''}</div>` : ''}
+    ${invFormCampos('inv-e-', i)}
+    <label class="inv-chk" style="margin-top:8px"><input type="checkbox" id="inv-e-aconfirmar" ${i.aConfirmar ? 'checked' : ''}> ⚠ Localização a confirmar (ex.: equipamento de posto em encerramento)</label>
+    <div class="card inv-card" style="margin-top:12px"><h3 style="font-size:14px">📷 Fotografia</h3>
+      <div class="inv-ajuda" id="inv-e-fotoinfo">${i.foto && i.foto.path ? 'Foto anexada (' + Math.round((i.foto.tamanho || 0) / 1024) + ' KB). ' : 'Sem foto. '}Será reduzida (máx. ${INV_FOTO_MAX_PX}px, JPEG) antes do envio.</div>
+      <input type="file" id="inv-e-foto" accept="image/jpeg,image/png,image/webp" style="margin-top:6px" onchange="invFotoEscolhida()"> <button class="btn btn-sm btn-secondary" id="inv-e-fotobtn" onclick="invAnexarFoto('${_invEsc(id)}')">${i.foto && i.foto.path ? 'Substituir foto' : 'Anexar foto'}</button></div>
+    <div style="display:flex;gap:10px;margin-top:14px"><button class="btn btn-secondary" style="flex:1" onclick="invFecharModal('modal-inv-form')">Cancelar</button><button class="btn btn-primary" style="flex:1" id="inv-e-salvar" onclick="invSalvarEdicao('${_invEsc(id)}')">💾 Salvar alterações</button></div>
+    <div class="card inv-card" style="margin-top:14px"><h3 style="font-size:14px">${baixado ? '♻️ Reativar' : '⛔ Baixa / inativação'}</h3>
+      ${baixado ? `<button class="btn btn-sm btn-secondary" onclick="invReativar('${_invEsc(id)}')">Reativar equipamento</button>` : `<div class="inv-ajuda">O equipamento sai do inventário ativo, mas o cadastro e o histórico são preservados (nada é excluído).</div><input class="form-input" id="inv-e-motivo" maxlength="300" placeholder="Motivo da baixa (obrigatório)" style="margin-top:6px"><button class="btn btn-sm btn-danger" style="margin-top:8px" id="inv-e-baixabtn" onclick="invDarBaixa('${_invEsc(id)}')">Dar baixa</button>`}</div>`, 760);
+}
+async function invSalvarEdicao(id) {
+  const btn = document.getElementById('inv-e-salvar'); if (btn && btn.disabled) return;
+  const d = invLerForm('inv-e-'); d.aConfirmar = !!(document.getElementById('inv-e-aconfirmar') || {}).checked;
+  const erro = invValidar(d); if (erro) { toast(erro, 'err'); return; }
+  const inp = document.getElementById('inv-e-foto'); const arq = inp && inp.files && inp.files[0];   // foto escolhida e ainda não enviada
+  if (btn) btn.disabled = true;
+  try {
+    const atual = invItem(id); const mudou = !atual || invDiff(atual, Object.assign({}, atual, d)).length > 0;
+    if (!mudou && !arq) throw new Error('Nenhuma alteração para salvar.');
+    if (mudou) await invAtualizar(id, d);
+    if (arq) {
+      try { const foto = await invGravarFoto(id, arq); if (inp) inp.value = ''; toast(mudou ? 'Alterações e foto salvas. Histórico registrado.' : 'Foto salva. Histórico registrado.', 'ok'); }
+      catch (ef) {
+        invAtualizaResultado(); if (_inv.aba === 'cadastro') invRenderCadastro();
+        toast((mudou ? 'Alterações salvas, mas a foto não foi enviada. ' : '') + _invMsgFoto(ef).replace(' O cadastro não foi alterado.', ''), 'err'); return;   // mantém o modal aberto para tentar a foto de novo
+      }
+    } else toast('Alterações salvas. Histórico registrado.', 'ok');
+    invFecharModal('modal-inv-form'); invAtualizaResultado(); if (_inv.aba === 'cadastro') invRenderCadastro();
+  }
+  catch (e) { toast(_invErroAmigavel(e), 'err'); }
+  finally { if (btn) btn.disabled = false; }
+}
+async function invDarBaixa(id) {
+  const motivo = (document.getElementById('inv-e-motivo') || {}).value || '';
+  if (!motivo.trim()) { toast('Informe o motivo da baixa.', 'err'); return; }
+  const b = document.getElementById('inv-e-baixabtn'); if (b) b.disabled = true;
+  try { await invAtualizar(id, {}, { baixa: { motivo } }); toast('Equipamento baixado. Histórico preservado.', 'ok'); invFecharModal('modal-inv-form'); invAtualizaResultado(); if (_inv.aba === 'cadastro') invRenderCadastro(); }
+  catch (e) { toast(_invErroAmigavel(e), 'err'); if (b) b.disabled = false; }
+}
+async function invReativar(id) {
+  try { await invAtualizar(id, {}, { reativar: true }); toast('Equipamento reativado.', 'ok'); invFecharModal('modal-inv-form'); invAtualizaResultado(); if (_inv.aba === 'cadastro') invRenderCadastro(); }
+  catch (e) { toast(_invErroAmigavel(e), 'err'); }
+}
+
+// ── Histórico (sob demanda, por equipamento) ──
+async function invAbrirHistorico(id) {
+  if (!invPodeVer()) return;
+  const i = invItem(id); if (!i) return;
+  const m = invModal('modal-inv-hist', '🕘 Histórico do equipamento', `<div class="inv-ajuda" style="margin-bottom:10px">${_invEsc(invLocal(i.local).nome)} · ${_invEsc(invTipoRotulo(i.tipo))}${i.posicao ? ' · ' + _invEsc(i.posicao) : ''} · <b>${_invEsc(invIdent(i))}</b></div><div id="inv-hist-corpo">Carregando…</div>`, 720);
+  try {
+    if (!_inv.hist[id]) { const s = await db.collection('inventario_historico').where('equipId', '==', id).get(); _inv.hist[id] = s.docs.map(d => ({ id: d.id, ...d.data() })).sort(_lzCmpDesc('em')); }
+    const L = _inv.hist[id]; const el = document.getElementById('inv-hist-corpo'); if (!el) return;
+    el.innerHTML = L.length ? L.map(invHistItemHtml).join('') : '<div style="color:var(--text3)">Sem registros.</div>';
+  } catch (e) { const el = document.getElementById('inv-hist-corpo'); if (el) el.innerHTML = `<div style="color:var(--red)">${_invEsc(_invErroAmigavel(e))}</div>`; }
+}
+const _INV_HIST_ROT = { criacao: '🆕 Cadastro', edicao: '✏️ Edição', transferencia: '🔁 Transferência', status: '🔘 Status', baixa: '⛔ Baixa', reativacao: '♻️ Reativação', foto: '📷 Fotografia', importacao: '⬆️ Importação' };
+function invHistItemHtml(h) {
+  const alt = (h.alteracoes || []).map(a => `<li><b>${_invEsc(a.rotulo || a.campo)}:</b> ${_invEsc(a.de)} → ${_invEsc(a.para)}</li>`).join('');
+  return `<div class="inv-hist"><div class="inv-hist-top"><b>${_INV_HIST_ROT[h.tipo] || _invEsc(h.tipo)}</b><span>${invFmtData(h.em)} · ${_invEsc(h.porNome || '—')}</span></div>
+    ${h.origem || h.destino ? `<div>Origem: <b>${_invEsc(h.origem || '—')}</b> → Destino: <b>${_invEsc(h.destino || '—')}</b></div>` : ''}${alt ? `<ul>${alt}</ul>` : ''}${h.obs ? `<div class="inv-ajuda">Obs.: ${_invEsc(h.obs)}</div>` : ''}</div>`;
+}
+async function invCarregarUltimas() {
+  const el = document.getElementById('inv-ult'); if (!el) return; el.textContent = 'Carregando…';
+  try { const s = await db.collection('inventario_historico').orderBy('em', 'desc').limit(30).get(); const L = s.docs.map(d => ({ id: d.id, ...d.data() })).filter(h => h.tipo !== 'importacao'); el.innerHTML = L.length ? L.map(h => `<div style="margin-bottom:4px;font-size:12px;color:var(--text3)">${_invEsc(h.ident || '')} · ${_invEsc(invLocal(((invItem(h.equipId) || {}).local)).nome)}</div>${invHistItemHtml(h)}`).join('') : '<div style="color:var(--text3)">Nenhuma movimentação registrada.</div>'; }
+  catch (e) { el.innerHTML = `<div style="color:var(--red)">${_invEsc(_invErroAmigavel(e))}</div>`; }
+}
+
+// ── Fotografias (R2 via Worker existente; Firestore só metadados) ──
+async function invComprimirImagem(file, maxPx) {
+  maxPx = maxPx || INV_FOTO_MAX_PX;
+  const bmp = await createImageBitmap(file);
+  const esc = Math.min(1, maxPx / Math.max(bmp.width, bmp.height));
+  const w = Math.max(1, Math.round(bmp.width * esc)), h = Math.max(1, Math.round(bmp.height * esc));
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, w, h); cx.drawImage(bmp, 0, 0, w, h); if (bmp.close) bmp.close();
+  return await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('compressao_falhou')), 'image/jpeg', 0.8));
+}
+function _invMsgFoto(e) {
+  const m = String(e && e.message || e);
+  if (m === 'sem_sessao_firebase') return 'Sessão do Firebase indisponível para fotos. Saia e entre novamente. O cadastro continua funcionando sem fotos.';
+  if (m === 'unauthorized') return 'O servidor não reconheceu sua sessão para fotos (401). O cadastro continua funcionando; as fotos dependem do login pelo novo serviço de autenticação.';
+  if (m === 'forbidden') return 'Sem permissão para enviar fotos.'; if (m === 'unsupported_file_type') return 'Tipo de imagem não suportado (use JPEG, PNG ou WebP).';
+  if (m === 'file_too_large') return 'Imagem muito grande.'; return 'Não foi possível enviar a foto (' + m + '). O cadastro não foi alterado.';
+}
+async function invEnviarFoto(id, blob) {
+  const i = invItem(id); if (!i) throw new Error('Equipamento não encontrado.');
+  const operacaoId = await getOperacaoId();
+  const file = new File([blob], 'inv_' + (invNumNorm(invIdent(i)) || id) + '.jpg', { type: 'image/jpeg' });
+  const arq = await uploadArquivoR2(file, { modulo: 'inventario', categoria: 'fotos', operacaoId, referenciaId: id });
+  return { path: arq.path, mime: 'image/jpeg', tamanho: arq.tamanho || blob.size, em: Date.now() };
+}
+// Núcleo: comprime, envia ao R2 e grava vínculo + histórico (lança erro; quem chama decide a mensagem)
+async function invGravarFoto(id, arquivo) {
+  const i = invItem(id); if (!i) throw new Error('Equipamento não encontrado.');
+  if (!invPodeEditar()) throw new Error('forbidden');
+  const blob = await invComprimirImagem(arquivo);
+  const foto = await invEnviarFoto(id, blob);
+  const aut = _invAutor(); const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const anterior = i.foto && i.foto.path ? i.foto.path : '';
+  const hRef = db.collection('inventario_historico').doc(); const b = db.batch();
+  b.update(db.collection('inventario_equipamentos').doc(id), { foto: { path: foto.path, mime: foto.mime, tamanho: foto.tamanho, em: ts, por: aut.por }, atualizadoEm: ts, atualizadoPor: aut.por, atualizadoPorNome: aut.porNome });
+  b.set(hRef, { equipId: id, ident: invIdent(i), tipo: 'foto', alteracoes: [{ campo: 'foto', rotulo: 'Fotografia', de: anterior ? 'anexada' : 'sem foto', para: 'nova foto' }], obs: anterior ? 'Substituída (arquivo anterior preservado no armazenamento)' : '', em: ts, por: aut.por, porNome: aut.porNome, porEmail: aut.porEmail });
+  await b.commit();
+  i.foto = { path: foto.path, mime: foto.mime, tamanho: foto.tamanho, em: Date.now() }; delete _inv.hist[id];
+  return i.foto;
+}
+function invFotoEscolhida() { const inp = document.getElementById('inv-e-foto'); if (!inp || !inp.files || !inp.files[0]) return; const info = document.getElementById('inv-e-fotoinfo'); if (info) info.textContent = 'Foto selecionada (' + inp.files[0].name + '). Ela será enviada ao clicar em “Salvar alterações” (ou em “Anexar/Substituir foto”).'; }
+async function invAnexarFoto(id) {
+  const inp = document.getElementById('inv-e-foto'); const f = inp && inp.files && inp.files[0];
+  if (!f) { toast('Selecione uma imagem.', 'err'); return; }
+  if (!invPodeEditar()) return;
+  const btn = document.getElementById('inv-e-fotobtn'); if (btn) btn.disabled = true;
+  try {
+    const foto = await invGravarFoto(id, f);
+    if (inp) inp.value = '';
+    toast('Foto anexada.', 'ok'); const info = document.getElementById('inv-e-fotoinfo'); if (info) info.textContent = `Foto anexada (${Math.round(foto.tamanho / 1024)} KB).`; invAtualizaResultado();
+  } catch (e) { toast(_invMsgFoto(e), 'err'); }
+  finally { if (btn) btn.disabled = false; }
+}
+async function invBuscarFotoBlob(path) {
+  const token = await getStorageIdToken();
+  if (!token) return { erro: 'sessao' };
+  try {
+    const resp = await fetch('/api/storage/file?path=' + encodeURIComponent(path), { headers: { 'Authorization': 'Bearer ' + token } });
+    if (!resp.ok) return { erro: 'http', status: resp.status };
+    return { blob: await resp.blob() };
+  } catch (e) { return { erro: 'rede' }; }
+}
+function _invMsgVerFoto(r) {
+  if (r.erro === 'sessao') return 'Sessão do Firebase indisponível para ver a foto. Saia e entre novamente.';
+  if (r.erro === 'http' && r.status === 401) return 'Sessão não reconhecida pelo servidor (401). Saia e entre novamente; se persistir, o login ainda não passa pelo novo serviço de autenticação (as fotos dependem dele).';
+  if (r.erro === 'http' && r.status === 403) return 'Seu perfil não tem permissão para ver fotos (403).';
+  if (r.erro === 'http' && r.status === 404) return 'Arquivo da foto não encontrado no armazenamento (404).';
+  if (r.erro === 'http') return 'Falha do servidor ao buscar a foto (' + r.status + ').';
+  return 'Falha de rede ao buscar a foto.';
+}
+async function invVerFoto(id) {
+  const i = invItem(id); if (!i || !i.foto || !i.foto.path) return;
+  invModal('modal-inv-foto', '🔍 Fotografia', `<div id="inv-foto-corpo" style="text-align:center;color:var(--text3);min-height:120px">Carregando foto…</div><div class="inv-ajuda" style="margin-top:8px;text-align:center">${_invEsc(invLocal(i.local).nome)} · ${_invEsc(invTipoRotulo(i.tipo))}${i.posicao ? ' · ' + _invEsc(i.posicao) : ''} · ${_invEsc(invIdent(i))}</div>`, 900);
+  const r = await invBuscarFotoBlob(i.foto.path); const blob = r.blob;
+  const el = document.getElementById('inv-foto-corpo'); if (!el) return;
+  if (!blob) { el.innerHTML = `<span style="color:var(--red)">${_invEsc(_invMsgVerFoto(r))} O restante do módulo segue funcionando.</span>`; return; }
+  if (_inv.fotoBlobUrl) { try { URL.revokeObjectURL(_inv.fotoBlobUrl); } catch (e) { } }
+  _inv.fotoBlobUrl = URL.createObjectURL(blob);
+  el.innerHTML = `<img id="inv-foto-img" src="${_inv.fotoBlobUrl}" alt="Fotografia do equipamento" style="max-width:100%;max-height:70vh;border-radius:8px">`;
+}
+
+// ── Exportação Excel (ExcelJS sob demanda; filtros ativos como ponto de partida) ──
+function invAbrirExport() {
+  if (!invPodeVer()) return;
+  const f = _inv.f;
+  const chk = (grp, ops, sel, padrao) => `<div class="inv-exp-grp">${ops.map(o => `<label class="inv-chk"><input type="checkbox" data-exp="${grp}" value="${_invEsc(o.v)}" ${(padrao ? padrao.includes(o.v) : (!sel || sel.has(o.v))) ? 'checked' : ''}> ${_invEsc(o.l)}</label>`).join('')}</div>`;
+  invModal('modal-inv-exp', '📥 Exportar Inventário', `
+    <div class="inv-ajuda" style="margin-bottom:8px">Começa com os filtros ativos do painel — ajuste antes de gerar. Fotografias não são incluídas no Excel.</div>
+    <h4 class="inv-h4">Postos / localizações</h4>${chk('postos', invOpcoesPostos(), f.postos)}
+    <h4 class="inv-h4">Supervisores</h4>${chk('sups', invOpcoesSups(), f.sups)}
+    <h4 class="inv-h4">Tipos de equipamento</h4>${chk('tipos', invOpcoesTipos(), f.tipos)}
+    <h4 class="inv-h4">Status</h4>${chk('status', [{ v: 'operante', l: 'Operante' }, { v: 'inoperante', l: 'Inoperante' }, { v: 'nao_informado', l: 'Não informado' }, { v: 'baixado', l: 'Baixado' }], f.status ? new Set([f.status]) : null, f.baixados ? null : ['operante', 'inoperante', 'nao_informado'])}
+    <h4 class="inv-h4">Colunas</h4>${chk('cols', INV_COLUNAS.map(([v, l]) => ({ v, l })), null, INV_COLUNAS_PADRAO)}
+    <div style="display:flex;gap:10px;margin-top:14px"><button class="btn btn-secondary" style="flex:1" onclick="invFecharModal('modal-inv-exp')">Cancelar</button><button class="btn btn-primary" style="flex:1" id="inv-exp-gerar" onclick="invExportar()">📥 Gerar Excel</button></div>`, 760);
+}
+function invLerExport() {
+  const g = k => [...document.querySelectorAll(`input[data-exp="${k}"]:checked`)].map(i => i.value);
+  return { postos: g('postos'), sups: g('sups'), tipos: g('tipos'), status: g('status'), cols: INV_COLUNAS.map(c => c[0]).filter(c => g('cols').includes(c)) };
+}
+function invItensExport(sel) {
+  const P = new Set(sel.postos), S = new Set(sel.sups), T = new Set(sel.tipos), ST = new Set(sel.status);
+  return (_inv.itens || []).filter(i => {
+    const st = i.ativo === false ? 'baixado' : (i.status || 'nao_informado');
+    return P.has(i.local) && S.has(invSupDe(i.local)) && T.has(i.tipo) && ST.has(st);
+  }).sort((a, b) => invLocal(a.local).nome.localeCompare(invLocal(b.local).nome, 'pt-BR') || String(a.tipo).localeCompare(String(b.tipo)) || String(a.posicao || '').localeCompare(String(b.posicao || ''), 'pt-BR'));
+}
+async function invExportar() {
+  const sel = invLerExport();
+  if (!sel.cols.length) { toast('Selecione ao menos uma coluna.', 'err'); return; }
+  const itens = invItensExport(sel);
+  if (!itens.length) { toast('Nenhum equipamento nos filtros escolhidos.', 'err'); return; }
+  const btn = document.getElementById('inv-exp-gerar'); if (btn) btn.disabled = true;
+  try {
+    await csrCarregarExcelJS();
+    const wb = invMontarExcel(itens, sel, window.ExcelJS);
+    const buf = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Inventario_RG_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Excel gerado (${itens.length} equipamento(s)).`, 'ok'); invFecharModal('modal-inv-exp');
+  } catch (e) { toast('Erro ao gerar o Excel: ' + (e && e.message ? e.message : e), 'err'); }
+  finally { if (btn) btn.disabled = false; }
+}
+function invMontarExcel(itens, sel, ExcelJS) {
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Gestão Conect@'; wb.created = new Date();
+  const ws = wb.addWorksheet('Inventário', { views: [{ state: 'frozen', ySplit: 4 }] });
+  const def = {
+    posto: ['Posto / localização', 28, i => invLocal(i.local).nome], supervisor: ['Supervisor', 16, i => invSupDe(i.local)], equipamento: ['Equipamento', 26, i => invTipoRotulo(i.tipo)],
+    posicao: ['Posição', 14, i => i.posicao || ''], numero: ['Número patrimonial / ID', 22, i => i.numero || i.idInterno || ''], status: ['Status', 15, i => i.ativo === false ? 'Baixado' : invStatusRotulo(i.status || 'nao_informado')],
+    obs: ['Observação', 46, i => i.obs || ''], atualizacao: ['Última atualização', 19, i => invFmtData(i.atualizadoEm)], atualizadoPor: ['Atualizado por', 24, i => i.atualizadoPorNome || '']
+  };
+  const cols = sel.cols; const n = cols.length;
+  ws.mergeCells(1, 1, 1, n); ws.getCell(1, 1).value = 'Inventário de Equipamentos — Gestão Conect@'; ws.getCell(1, 1).font = { name: 'Arial', size: 14, bold: true, color: { argb: 'FF1F3A5F' } };
+  ws.mergeCells(2, 1, 2, n); ws.getCell(2, 1).value = `Gerado em ${invFmtData(Date.now())} por ${(currentUser && (currentUser.name || currentUser.email)) || ''} · ${itens.length} equipamento(s)`; ws.getCell(2, 1).font = { name: 'Arial', size: 9, color: { argb: 'FF666666' } };
+  const hr = ws.getRow(4); cols.forEach((c, k) => { const cell = hr.getCell(k + 1); cell.value = def[c][0]; cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A5F' } }; cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true }; cell.border = { bottom: { style: 'thin', color: { argb: 'FF9AA7B8' } } }; ws.getColumn(k + 1).width = def[c][1]; });
+  hr.height = 22;
+  const cor = { Operante: 'FF1E7B34', Inoperante: 'FFC0392B', 'Não informado': 'FFB7791F', Baixado: 'FF6B7280' };
+  itens.forEach((it, r) => {
+    const row = ws.getRow(5 + r); cols.forEach((c, k) => { const cell = row.getCell(k + 1); const v = def[c][2](it); cell.value = v; cell.font = { name: 'Arial', size: 10 }; cell.alignment = { vertical: 'top', wrapText: c === 'obs' }; cell.border = { bottom: { style: 'hair', color: { argb: 'FFD0D7E2' } } }; if (r % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF5F8FC' } }; if (c === 'status') cell.font = { name: 'Arial', size: 10, bold: true, color: { argb: cor[v] || 'FF000000' } }; });
+  });
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4 + itens.length, column: n } };
+  ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  return wb;
+}
+
+// ── Importação inicial controlada (ADM) ──
+const INV_ALIAS_POSTO = { 'SS DO ALTO': 'SAO SEBASTIAO DO ALTO', 'SAO J V RIO PRETO': 'SAO JOSE DO VALE DO RIO PRETO', 'SANT MARI MADALENA': 'SANTA MARIA MADALENA', 'CARDOSO MOREIA': 'CARDOSO MOREIRA', 'VARRE SAI': 'VARRE-SAI' };
+function _invLev(a, b) { const m = a.length, n = b.length; if (!m) return n; if (!n) return m; let p = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const c = [i]; for (let j = 1; j <= n; j++) c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); p = c; } return p[n]; }
+// Normaliza o nome do posto lido da planilha com base no cadastro oficial; nivel: 'exato' | 'alias' | 'aproximado' | ''
+function invNormalizarPosto(txt) {
+  const n = _invNorm(String(txt || '').replace(/^POSTO\s+/i, '').replace(/[\s\-–]+$/g, ''));
+  if (!n) return { key: '', nivel: '' };
+  const admin = INV_ADMIN_LOCAIS.find(([k]) => k === n); if (admin) return { key: admin[0], nivel: 'exato' };
+  const L = invLocais().filter(l => l.grupo === 'posto'); const por = {}; L.forEach(l => { por[l.key] = l; });
+  const c = prdCanon(n); if (por[c]) return { key: c, nivel: (_invNorm(n) === c || (typeof CSAT_NOME_MAP !== 'undefined' && CSAT_NOME_MAP[n] === c) || rgEhMambucaba(n)) ? 'exato' : 'alias' };
+  if (INV_ALIAS_POSTO[n] && por[prdCanon(INV_ALIAS_POSTO[n])]) return { key: prdCanon(INV_ALIAS_POSTO[n]), nivel: 'alias' };
+  let melhor = null, dist = 99; L.forEach(l => { const d = _invLev(n, l.key); if (d < dist) { dist = d; melhor = l.key; } });
+  if (melhor && dist <= Math.max(2, Math.floor(melhor.length * 0.2))) return { key: melhor, nivel: 'aproximado' };
+  return { key: '', nivel: '' };
+}
+// Interpreta o texto-cabeçalho de um equipamento da planilha
+function invParseCabecalho(txt) {
+  const t = String(txt || '').replace(/\s+/g, ' ').trim();
+  const mNum = t.match(/BR\s?\d{6,}/i); const numero = mNum ? mNum[0].replace(/\s/g, '').toUpperCase() : '';
+  const up = _invNorm(t);
+  const kw = /(MESA|TOTEM|PAINEL|DES\s?K?\s?TOP|BR\d|SENHA)/;
+  let nomePosto = up.replace(/^POSTO\s+/, ''); const k = nomePosto.search(kw); nomePosto = (k >= 0 ? nomePosto.slice(0, k) : nomePosto).replace(/[\s\-]+$/g, '').trim();
+  let tipo = '', posicao = '';
+  if (/PAINEL/.test(up)) { tipo = 'desktop_painel'; posicao = 'Painel'; }
+  else if (/TOTEM/.test(up)) { tipo = 'desktop_totem'; posicao = 'Totem'; }
+  else if (/MESA/.test(up)) { tipo = 'desktop_mesa'; const m = up.match(/MESA\s*(?:PA\s*)?(\d)/); posicao = m ? 'Mesa ' + m[1] : 'Mesa'; }
+  let resid = up.replace(/^POSTO\s+/, '').replace(nomePosto, ' ').replace(/MESA(\s*PA\s*\d)?|TOTEM( DE SENHAS?)?|PAINEL|DES\s?K?\s?TOP|BR\s?\d+|SENHAS?|POSTO/g, ' ').replace(/[\-–]/g, ' ').replace(/\s+/g, ' ').trim();
+  return { numero, nomePosto, tipo, posicao, extra: resid };
+}
+function _invXmlTextoCelulas(xml, shared) {
+  const cel = {}; const re = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g; let m;
+  while ((m = re.exec(xml))) {
+    const at = m[1], body = m[2] || ''; const ref = (at.match(/\br="([A-Z]+)(\d+)"/) || []); if (!ref[1]) continue;
+    const t = (at.match(/\bt="(\w+)"/) || [])[1]; let v = '';
+    if (t === 's') { const ix = (body.match(/<v>(\d+)<\/v>/) || [])[1]; v = ix != null ? (shared[+ix] || '') : ''; }
+    else if (t === 'inlineStr') v = [...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x => x[1]).join('');
+    else { const x = (body.match(/<v>([\s\S]*?)<\/v>/) || [])[1]; v = x == null ? '' : x; }
+    v = v.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
+    if (v) { let col = 0; for (const ch of ref[1]) col = col * 26 + (ch.charCodeAt(0) - 64); cel[ref[1] + ref[2]] = { col: col - 1, row: +ref[2], texto: v }; }
+  }
+  return cel;
+}
+async function invLerPlanilha(file) {
+  const zip = await JSZip.loadAsync(file);
+  const getTxt = async p => { const f = zip.file(p); return f ? await f.async('string') : ''; };
+  const ssXml = await getTxt('xl/sharedStrings.xml');
+  const shared = [...ssXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(x => [...x[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(y => y[1]).join(''));
+  const wbx = await getTxt('xl/workbook.xml'); const relx = await getTxt('xl/_rels/workbook.xml.rels');
+  let sheetPath = 'xl/worksheets/sheet1.xml'; const rid = (wbx.match(/<sheet\b[^>]*r:id="([^"]+)"/) || [])[1];
+  if (rid) { const tg = (relx.match(new RegExp('<Relationship[^>]*Id="' + rid + '"[^>]*Target="([^"]+)"')) || relx.match(new RegExp('<Relationship[^>]*Target="([^"]+)"[^>]*Id="' + rid + '"')) || [])[1]; if (tg) sheetPath = 'xl/' + tg.replace(/^\/?(xl\/)?/, ''); }
+  const cel = _invXmlTextoCelulas(await getTxt(sheetPath), shared);
+  // desenhos (fotos): âncora → arquivo de mídia
+  const sheetRels = await getTxt(sheetPath.replace('worksheets/', 'worksheets/_rels/') + '.rels');
+  const drTarget = (sheetRels.match(/Target="\.\.\/drawings\/([^"]+)"/) || [])[1]; const fotos = [];
+  if (drTarget) {
+    const dr = await getTxt('xl/drawings/' + drTarget); const drRels = await getTxt('xl/drawings/_rels/' + drTarget + '.rels');
+    const mapa = {}; [...drRels.matchAll(/<Relationship\b([^>]*)\/?>/g)].forEach(m => { const id = (m[1].match(/\bId="([^"]+)"/) || [])[1], tg = (m[1].match(/\bTarget="([^"]+)"/) || [])[1]; if (id && tg) mapa[id] = 'xl/' + tg.replace(/^\.\.\//, ''); });
+    [...dr.matchAll(/<xdr:(?:oneCellAnchor|twoCellAnchor)\b[\s\S]*?<\/xdr:(?:oneCellAnchor|twoCellAnchor)>/g)].forEach(a => {
+      const col = (a[0].match(/<xdr:from><xdr:col>(\d+)<\/xdr:col>/) || [])[1], row = (a[0].match(/<xdr:from>[\s\S]*?<xdr:row>(\d+)<\/xdr:row>/) || [])[1], emb = (a[0].match(/r:embed="([^"]+)"/) || [])[1];
+      if (col != null && row != null && emb && mapa[emb]) fotos.push({ col: +col, row: +row + 1, media: mapa[emb] });
+    });
+  }
+  return { zip, cel, fotos };
+}
+function invMontarLinhas(lido) {
+  const { cel, fotos } = lido; const cab = []; const notas = [];
+  Object.values(cel).forEach(c => { if (c.row <= 1) return; if (/BR\s?\d{6,}/i.test(c.texto) || /DES\s?K?\s?TOP/i.test(c.texto)) cab.push(c); else notas.push(c); });
+  cab.sort((a, b) => a.row - b.row || a.col - b.col);
+  const usadas = new Set();
+  const linhas = cab.map((c, ix) => {
+    const p = invParseCabecalho(c.texto);
+    let np = invNormalizarPosto(p.nomePosto); let inferido = false;
+    if (!np.key) { // sem nome de posto no texto: herda o posto de outro cabeçalho da mesma linha
+      const viz = cab.filter(o => o !== c && o.row === c.row).map(o => invNormalizarPosto(invParseCabecalho(o.texto).nomePosto)).find(x => x.key);
+      if (viz) { np = { key: viz.key, nivel: 'aproximado' }; inferido = true; }
+    }
+    // foto: âncora logo abaixo, mesma coluna, antes do próximo cabeçalho da coluna
+    const prox = cab.filter(o => o.col === c.col && o.row > c.row).map(o => o.row)[0] || 1e9;
+    const f = fotos.filter(x => x.col === c.col && x.row > c.row && x.row < prox && !usadas.has(x))[0]; if (f) usadas.add(f);
+    return { id: ix, texto: c.texto, celRow: c.row, celCol: c.col, local: np.key, nivelPosto: np.nivel, postoInferido: inferido, tipo: p.tipo, posicao: p.posicao, numero: p.numero, extra: p.extra, foto: f ? f.media : '' , obs: '' };
+  });
+  // observações soltas (ex.: posto será desativado) → anexadas aos equipamentos do mesmo posto (bloco mais próximo acima)
+  notas.forEach(n => {
+    const acima = cab.filter(c => c.row <= n.row).sort((a, b) => b.row - a.row)[0]; if (!acima) return;
+    const lk = linhas.find(l => l.celRow === acima.row && l.celCol === acima.col); if (!lk || !lk.local) return;
+    linhas.filter(l => l.local === lk.local && Math.abs(l.celRow - acima.row) < 3).forEach(l => { l.obs = (l.obs ? l.obs + ' | ' : '') + 'Planilha: ' + n.texto; l.aConfirmar = true; l.postoEncerrando = true; });
+  });
+  linhas.forEach(l => { if (l.extra) l.obs = (l.obs ? l.obs + ' | ' : '') + 'Identificação adicional na planilha: ' + l.extra; });
+  return linhas;
+}
+function invClassificarLinhas(linhas) {
+  const existentes = new Map(); (_inv.itens || []).forEach(i => { if (i.numeroNorm) existentes.set(i.numeroNorm, i); });
+  const vistos = new Map();
+  linhas.forEach(l => {
+    const nn = l.numero ? invNumNorm(l.numero) : ''; l.avisos = []; l.situacao = 'novo'; l.bloqueada = false;
+    if (nn && existentes.has(nn)) { l.situacao = 'existente'; l.existenteId = existentes.get(nn).id; l.bloqueada = true; }
+    else if (nn && vistos.has(nn)) { l.situacao = 'duplicado_planilha'; l.bloqueada = true; }
+    else if (nn) vistos.set(nn, l.id);
+    if (!l.local) l.avisos.push('Posto não reconhecido'); else if (l.nivelPosto !== 'exato') l.avisos.push(l.postoInferido ? 'Posto inferido pela linha — confira' : 'Nome do posto normalizado — confira');
+    if (!l.tipo) l.avisos.push('Tipo não identificado — selecione');
+    if (!l.numero) l.avisos.push('Sem número patrimonial (ID interno será gerado)');
+    if (l.postoEncerrando) l.avisos.push('Posto em encerramento — equipamento pode não estar mais instalado');
+    if (l.extra) l.avisos.push('Identificação adicional: ' + l.extra);
+    l.revisar = !l.local || l.nivelPosto !== 'exato' || !l.tipo || l.postoEncerrando;
+    if (l.sel === undefined) l.sel = !l.bloqueada && !l.revisar;
+    if (l.bloqueada) l.sel = false;
+  });
+}
+async function invAbrirImport() {
+  if (!invEhAdm()) { toast('Somente o administrador pode importar.', 'err'); return; }
+  await invCarregar(true);
+  _inv.importacao = { linhas: [], arquivo: '', lido: null, importarFotos: true, relatorio: null, gravando: false };
+  invModal('modal-inv-imp', '⬆️ Importação inicial da planilha', `<div id="inv-imp-corpo"></div>`, 1100); invRenderImport();
+}
+function invRenderImport() {
+  const el = document.getElementById('inv-imp-corpo'); if (!el) return; const S = _inv.importacao;
+  if (S.relatorio) {
+    const R = S.relatorio;
+    el.innerHTML = `<div class="card inv-card"><h3>📋 Relatório da importação</h3>
+      <div class="inv-cards"><div class="stat-card"><div class="label">Importados</div><div class="value" style="color:var(--green)" id="inv-rel-imp">${R.importados.length}</div></div><div class="stat-card"><div class="label">Ignorados</div><div class="value" id="inv-rel-ign">${R.ignorados.length}</div></div><div class="stat-card"><div class="label">Com erro</div><div class="value" style="color:var(--red)" id="inv-rel-err">${R.erros.length}</div></div><div class="stat-card"><div class="label">Fotos enviadas</div><div class="value" id="inv-rel-fotos">${R.fotosOk}${R.fotosFalha ? ` <span style="color:var(--red);font-size:14px">(${R.fotosFalha} falha)</span>` : ''}</div></div></div>
+      ${R.ignorados.length ? `<h4 class="inv-h4">Ignorados</h4><ul class="inv-lista">${R.ignorados.map(x => `<li>${_invEsc(x.texto)} — ${_invEsc(x.motivo)}</li>`).join('')}</ul>` : ''}
+      ${R.erros.length ? `<h4 class="inv-h4">Erros</h4><ul class="inv-lista">${R.erros.map(x => `<li>${_invEsc(x.texto)} — ${_invEsc(x.motivo)}</li>`).join('')}</ul>` : ''}
+      ${R.fotosFalha ? `<div class="inv-ajuda">Para as fotos que falharam, importe o mesmo arquivo de novo com “Complementar fotos faltantes” marcado — nenhum registro será duplicado.</div>` : ''}
+      <button class="btn btn-primary" style="margin-top:12px" onclick="invFecharModal('modal-inv-imp');invRender()">Fechar</button></div>`; return;
+  }
+  const L = S.linhas;
+  const nSel = L.filter(l => l.sel).length, nNovo = L.filter(l => l.situacao === 'novo').length, nExist = L.filter(l => l.situacao !== 'novo').length;
+  el.innerHTML = `
+    <div class="inv-ajuda" style="margin-bottom:8px">1) Escolha a planilha (.xlsx) · 2) Revise a prévia e corrija o que for preciso · 3) Confirme. Nada é gravado antes da confirmação. <b>Todos os equipamentos entram como “Não informado”</b> (o status é confirmado depois, manualmente). Registros já existentes não são alterados nem duplicados.</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input type="file" id="inv-imp-arq" accept=".xlsx" onchange="invImportarArquivo(this)"> ${S.arquivo ? `<b>${_invEsc(S.arquivo)}</b>` : ''}</div>
+    <div id="inv-imp-status" class="inv-ajuda" style="margin:6px 0"></div>
+    ${L.length ? `
+      <div class="inv-cards" style="margin-top:10px"><div class="stat-card"><div class="label">Lidos</div><div class="value">${L.length}</div></div><div class="stat-card"><div class="label">Novos</div><div class="value" style="color:var(--green)">${nNovo}</div></div><div class="stat-card"><div class="label">Já existentes/duplicados</div><div class="value">${nExist}</div></div><div class="stat-card"><div class="label">Selecionados</div><div class="value" id="inv-imp-nsel">${nSel}</div></div></div>
+      <label class="inv-chk" style="margin:8px 0"><input type="checkbox" ${S.importarFotos ? 'checked' : ''} onchange="_inv.importacao.importarFotos=this.checked"> Importar fotos da planilha (reduzidas para JPEG ≤ ${INV_FOTO_MAX_PX}px, enviadas ao armazenamento R2) e complementar fotos faltantes de registros já existentes</label>
+      <div style="overflow-x:auto;max-height:52vh"><table class="inv-tb"><thead><tr><th></th><th>Texto da planilha</th><th>Posto</th><th>Tipo</th><th>Posição</th><th>Número</th><th>Foto</th><th>Situação / avisos</th></tr></thead><tbody>
+      ${L.map(l => `<tr class="${l.bloqueada ? 'inv-baixado' : (l.revisar ? 'inv-revisar' : '')}">
+        <td><input type="checkbox" ${l.sel ? 'checked' : ''} ${l.bloqueada ? 'disabled' : ''} onchange="invImpSel(${l.id},this.checked)"></td>
+        <td style="max-width:260px;font-size:12px">${_invEsc(l.texto)}</td>
+        <td>${l.bloqueada ? _invEsc(invLocal(l.local).nome) : invSelLocais('inv-imp-l' + l.id, l.local, true).replace('<select ', `<select onchange="invImpCampo(${l.id},'local',this.value)" `)}</td>
+        <td>${l.bloqueada ? _invEsc(invTipoRotulo(l.tipo)) : invSelTipos('inv-imp-t' + l.id, l.tipo, true).replace('<select ', `<select onchange="invImpCampo(${l.id},'tipo',this.value)" `)}</td>
+        <td>${l.bloqueada ? _invEsc(l.posicao) : `<input class="form-input inv-mini" value="${_invEsc(l.posicao)}" onchange="invImpCampo(${l.id},'posicao',this.value)">`}</td>
+        <td>${l.bloqueada ? _invEsc(l.numero) : `<input class="form-input inv-mini" value="${_invEsc(l.numero)}" onchange="invImpCampo(${l.id},'numero',this.value)">`}</td>
+        <td>${l.foto ? '📷' : '—'}</td>
+        <td style="font-size:12px">${l.situacao === 'existente' ? '<b>Já existe no inventário</b>' : l.situacao === 'duplicado_planilha' ? '<b>Número duplicado na planilha</b>' : '<b style="color:var(--green)">Novo</b>'}${l.avisos.length ? '<br><span style="color:var(--yellow)">⚠ ' + l.avisos.map(_invEsc).join('<br>⚠ ') + '</span>' : ''}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div style="display:flex;gap:10px;margin-top:12px"><button class="btn btn-secondary" style="flex:1" onclick="invFecharModal('modal-inv-imp')">Cancelar</button><button class="btn btn-primary" style="flex:1" id="inv-imp-confirmar" onclick="invConfirmarImport()" ${S.gravando ? 'disabled' : ''}>✅ Confirmar importação (${nSel})</button></div>` : ''}`;
+}
+async function invImportarArquivo(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return; const S = _inv.importacao; const st = document.getElementById('inv-imp-status'); if (st) st.textContent = 'Lendo a planilha…';
+  try {
+    if (typeof JSZip === 'undefined') throw new Error('Biblioteca de leitura indisponível');
+    S.lido = await invLerPlanilha(f); S.arquivo = f.name; S.arquivoTam = f.size;
+    S.linhas = invMontarLinhas(S.lido); invClassificarLinhas(S.linhas);
+    if (!S.linhas.length) { invRenderImport(); const s2 = document.getElementById('inv-imp-status'); if (s2) s2.textContent = 'Nenhum equipamento reconhecido nesta planilha.'; return; }
+    invRenderImport();
+  } catch (e) { if (st) st.textContent = 'Não foi possível ler a planilha: ' + (e && e.message ? e.message : e); }
+}
+function invImpSel(id, v) { const l = _inv.importacao.linhas.find(x => x.id === id); if (l) { l.sel = !!v; const n = document.getElementById('inv-imp-nsel'); if (n) n.textContent = _inv.importacao.linhas.filter(x => x.sel).length; const b = document.getElementById('inv-imp-confirmar'); if (b) b.textContent = `✅ Confirmar importação (${_inv.importacao.linhas.filter(x => x.sel).length})`; } }
+function invImpCampo(id, campo, v) {
+  const S = _inv.importacao; const l = S.linhas.find(x => x.id === id); if (!l) return;
+  l[campo] = (campo === 'numero') ? String(v).trim().toUpperCase() : (campo === 'posicao' ? String(v).trim() : v);
+  if (campo === 'local') { l.nivelPosto = 'exato'; l.postoInferido = false; }
+  l.sel = undefined; invClassificarLinhas(S.linhas); l.sel = !l.bloqueada && !!l.local && !!l.tipo; invRenderImport();
+}
+async function invConfirmarImport() {
+  const S = _inv.importacao; if (!S || S.gravando || !invEhAdm()) return;
+  const escolhidas = S.linhas.filter(l => l.sel && !l.bloqueada);
+  const inval = escolhidas.map(l => ({ l, e: invValidar({ local: l.local, tipo: l.tipo, status: 'nao_informado', numero: l.numero, posicao: l.posicao, obs: l.obs }) })).filter(x => x.e);
+  if (inval.length) { toast(`Corrija antes de confirmar: ${inval[0].e} (${inval[0].l.texto.slice(0, 40)})`, 'err'); return; }
+  const dupl = new Set(); for (const l of escolhidas) { const nn = invNumNorm(l.numero); if (nn) { if (dupl.has(nn)) { toast('Há números repetidos entre os selecionados: ' + l.numero, 'err'); return; } dupl.add(nn); } }
+  const comFotoExistente = S.importarFotos ? S.linhas.filter(l => l.situacao === 'existente' && l.foto && !((invItem(l.existenteId) || {}).foto)) : [];
+  if (!escolhidas.length && !comFotoExistente.length) { toast('Nada selecionado para importar.', 'err'); return; }
+  if (!confirm(`Confirma a gravação de ${escolhidas.length} equipamento(s) no Inventário${comFotoExistente.length ? ` e o envio de ${comFotoExistente.length} foto(s) faltante(s)` : ''}? Todos entram como “Não informado”.`)) return;
+  S.gravando = true; const bt = document.getElementById('inv-imp-confirmar'); if (bt) { bt.disabled = true; bt.textContent = 'Gravando…'; }
+  const R = { importados: [], ignorados: [], erros: [], fotosOk: 0, fotosFalha: 0 };
+  S.linhas.filter(l => l.bloqueada).forEach(l => R.ignorados.push({ texto: l.texto, motivo: l.situacao === 'existente' ? 'já existe no inventário' : 'número duplicado na planilha' }));
+  S.linhas.filter(l => !l.sel && !l.bloqueada).forEach(l => R.ignorados.push({ texto: l.texto, motivo: 'não selecionado na prévia' }));
+  const aut = _invAutor(); const ts = firebase.firestore.FieldValue.serverTimestamp(); const novos = [];
+  try {
+    const refs = escolhidas.map(l => ({ l, ref: db.collection('inventario_equipamentos').doc(), nn: invNumNorm(l.numero) }));
+    await db.runTransaction(async tx => {
+      for (const x of refs) { if (x.nn) { const s = await tx.get(db.collection('inventario_numeros').doc(x.nn)); if (s.exists) throw new Error('numero_duplicado:' + x.l.numero); } }
+      refs.forEach(x => {
+        const l = x.l; const idInt = x.nn ? '' : invGerarIdInterno();
+        const doc = { tipo: l.tipo, local: l.local, posicao: l.posicao || '', numero: l.numero || '', numeroNorm: x.nn, idInterno: idInt, status: 'nao_informado', obs: (l.obs || '').slice(0, 500), ativo: true, aConfirmar: !!l.aConfirmar, foto: null, criadoEm: ts, criadoPor: aut.por, atualizadoEm: ts, atualizadoPor: aut.por, atualizadoPorNome: aut.porNome, origemImport: { arquivo: S.arquivo, chave: x.nn || idInt } };
+        if (x.nn) tx.set(db.collection('inventario_numeros').doc(x.nn), { equipId: x.ref.id, numero: l.numero, em: ts, por: aut.por });
+        tx.set(x.ref, doc);
+        tx.set(db.collection('inventario_historico').doc(), { equipId: x.ref.id, ident: l.numero || idInt, tipo: 'criacao', alteracoes: [], destino: invLocal(l.local).nome, obs: 'Importação inicial da planilha', em: ts, por: aut.por, porNome: aut.porNome, porEmail: aut.porEmail });
+        novos.push({ id: x.ref.id, ...doc, criadoEm: Date.now(), atualizadoEm: Date.now(), _l: l });
+      });
+      tx.set(db.collection('inventario_historico').doc(), { equipId: null, ident: S.arquivo, tipo: 'importacao', alteracoes: [], obs: `Importação: ${refs.length} equipamento(s) de "${S.arquivo}"`, em: ts, por: aut.por, porNome: aut.porNome, porEmail: aut.porEmail });
+    });
+    novos.forEach(n => { const l = n._l; delete n._l; (_inv.itens = _inv.itens || []).push(n); R.importados.push({ texto: l.texto, id: n.id }); n._linha = l; });
+  } catch (e) {
+    S.gravando = false; const m = String(e && e.message || ''); toast(m.startsWith('numero_duplicado') ? 'Número já cadastrado por outro usuário: ' + m.split(':')[1] + '. Nada foi gravado — reabra a importação.' : _invErroAmigavel(e), 'err');
+    if (bt) { bt.disabled = false; bt.textContent = 'Confirmar importação'; } return;
+  }
+  // Fotos (opcional, não bloqueante): uma a uma, com falha isolada
+  if (S.importarFotos) {
+    const alvos = novos.map(n => ({ id: n.id, media: n._linha && n._linha.foto, texto: n._linha && n._linha.texto })).concat(comFotoExistente.map(l => ({ id: l.existenteId, media: l.foto, texto: l.texto })));
+    for (const a of alvos) {
+      if (!a.media) continue;
+      try {
+        const bytes = await S.lido.zip.file(a.media).async('blob'); const blob = await invComprimirImagem(bytes);
+        const foto = await invEnviarFoto(a.id, blob);
+        await db.collection('inventario_equipamentos').doc(a.id).update({ foto: { path: foto.path, mime: foto.mime, tamanho: foto.tamanho, em: firebase.firestore.FieldValue.serverTimestamp(), por: aut.por }, atualizadoPor: aut.por });
+        const it = invItem(a.id); if (it) it.foto = { path: foto.path, mime: foto.mime, tamanho: foto.tamanho, em: Date.now() }; R.fotosOk++;
+      } catch (e) { R.fotosFalha++; R.erros.push({ texto: a.texto || a.id, motivo: 'foto: ' + _invMsgFoto(e) }); if (String(e && e.message) === 'sem_sessao_firebase') { break; } }
+    }
+  }
+  S.gravando = false; S.relatorio = R; invRenderImport();
 }
 
 </script>
