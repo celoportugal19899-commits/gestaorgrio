@@ -669,6 +669,17 @@ const PosCanalLabels = {
   .inv-ms-op{display:flex;align-items:center;gap:8px;padding:6px 8px;font-size:13px;cursor:pointer;border-radius:6px;} .inv-ms-op:hover{background:var(--surface2);}
   .inv-ms-todos{border-bottom:1px solid var(--border);margin-bottom:4px;} .inv-ms-grp{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);padding:8px 8px 2px;}
   .inv-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;}
+  .inv-cards{gap:10px;margin-bottom:10px;} .inv-cards .stat-card{padding:11px 15px;} .inv-cards .stat-card .label{font-size:11px;margin-bottom:4px;} .inv-cards .stat-card .value{font-size:24px;letter-spacing:-.5px;} .inv-cards .stat-card .sub{font-size:11px;color:var(--text3);}
+  .inv-tipos{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px;} .inv-tipos-t{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--text3);margin-right:4px;} .inv-tp{font-size:12px;color:var(--text2);background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:3px 11px;} .inv-tp b{color:var(--text);font-family:'IBM Plex Mono',monospace;margin-right:3px;}
+  .inv-barra{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;} .inv-barra-n{font-size:12px;color:var(--text3);} .inv-mini-btn{padding:4px 10px;font-size:12px;opacity:.85;}
+  .inv-grupos{display:flex;flex-direction:column;gap:6px;} .inv-posto{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+  .inv-posto-h{display:flex;align-items:center;gap:12px;padding:9px 14px;cursor:pointer;user-select:none;} .inv-posto-h:hover{background:rgba(127,127,127,.07);} .inv-posto-h:focus-visible{outline:2px solid var(--accent,#3b82f6);outline-offset:-2px;}
+  .inv-seta{display:inline-block;width:12px;color:var(--text3);font-size:12px;transition:transform .18s ease;} .inv-posto.aberto .inv-seta{transform:rotate(90deg);}
+  .inv-posto-nome{font-weight:700;font-size:14px;min-width:170px;} .inv-posto-tot{font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:12px;background:rgba(127,127,127,.16);border-radius:20px;padding:1px 9px;}
+  .inv-posto-res{flex:1;min-width:0;font-size:12.5px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} .inv-posto-st{display:flex;gap:10px;font-size:12px;font-family:'IBM Plex Mono',monospace;flex-shrink:0;} .inv-st-op{color:var(--green);} .inv-st-in{color:var(--red);} .inv-st-ni{color:var(--yellow);} .inv-st-cf{color:var(--yellow);} .inv-st-bx{color:var(--text3);}
+  .inv-posto-corpo{border-top:0;} .inv-posto.aberto .inv-posto-corpo{border-top:1px solid var(--border);animation:invAbre .2s ease;} .inv-tbwrap{overflow-x:auto;padding:2px 6px 6px;} .inv-hit td{background:rgba(59,130,246,.12);}
+  @keyframes invAbre{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:none;}}
+  @media(max-width:760px){.inv-posto-h{flex-wrap:wrap;gap:6px 10px;} .inv-posto-nome{min-width:0;} .inv-posto-res{flex-basis:100%;order:5;white-space:normal;}}
   .inv-tb{width:100%;border-collapse:collapse;font-size:13px;} .inv-tb th{text-align:left;padding:9px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text3);border-bottom:1px solid var(--border);white-space:nowrap;}
   .inv-tb td{padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:middle;} .inv-tb tr:hover td{background:rgba(127,127,127,.06);}
   .inv-baixado td{opacity:.55;} .inv-revisar td{background:rgba(245,158,11,.08);}
@@ -35262,12 +35273,12 @@ const INV_ADMIN_LOCAIS = [['BACKOFFICE', 'Backoffice'], ['QUALIDADE', 'Qualidade
 const INV_COLUNAS = [['posto', 'Posto / localização'], ['supervisor', 'Supervisor'], ['equipamento', 'Equipamento'], ['posicao', 'Posição'], ['numero', 'Número patrimonial / ID'], ['status', 'Status'], ['obs', 'Observação'], ['atualizacao', 'Última atualização'], ['atualizadoPor', 'Atualizado por']];
 const INV_COLUNAS_PADRAO = ['posto', 'supervisor', 'equipamento', 'posicao', 'numero', 'status', 'obs', 'atualizacao'];
 const INV_FOTO_MAX_PX = 1280;
-let _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false };
+let _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false, exp: new Set(), rec: new Set() };
 let _invDocListener = false;
 
 function invReset() {
   if (_inv && _inv.fotoBlobUrl) { try { URL.revokeObjectURL(_inv.fotoBlobUrl); } catch (e) { } }
-  _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false };
+  _inv = { itens: null, erro: '', aba: 'painel', f: { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }, hist: {}, importacao: null, fotoBlobUrl: null, carregando: false, exp: new Set(), rec: new Set() };
   const v = document.getElementById('inv-conteudo'); if (v) v.innerHTML = '';
   ['modal-inv-form', 'modal-inv-hist', 'modal-inv-foto', 'modal-inv-imp', 'modal-inv-exp'].forEach(id => { const m = document.getElementById(id); if (m) m.remove(); });
 }
@@ -35405,7 +35416,7 @@ function invMsTodos(key, marcado) {
   document.querySelectorAll(`input[data-ms="${key}"]`).forEach(i => { i.checked = marcado; });
   _invMsAplicar(key, marcado ? new Set(_INV_MS[key][1]().map(o => o.v)) : new Set());
 }
-function invFiltroCampo(campo, valor) { _inv.f[campo] = valor; invAtualizaResultado(); }
+function invFiltroCampo(campo, valor) { if (campo === 'busca') _inv.rec.clear(); _inv.f[campo] = valor; invAtualizaResultado(); }
 function invLimparFiltros() { _inv.f = { postos: null, sups: null, tipos: null, status: '', busca: '', baixados: false }; invRender(); }
 
 function invRenderPainel() {
@@ -35422,8 +35433,32 @@ function invRenderPainel() {
       <button class="btn btn-sm btn-secondary" onclick="invLimparFiltros()">Limpar</button>
     </div>
     <div id="inv-cards" class="inv-cards"></div>
-    <div id="inv-tabela" style="overflow-x:auto"></div>`;
+    <div id="inv-tipos" class="inv-tipos"></div>
+    <div id="inv-tabela"></div>`;
   invAtualizaResultado();
+}
+function invTemFiltro() { const f = _inv.f; return !!(f.postos || f.sups || f.tipos || f.status || String(f.busca || '').trim()); }
+function invAberto(key) { return String(_inv.f.busca || '').trim() ? !_inv.rec.has(key) : _inv.exp.has(key); }
+function invLinhaHtml(i, ed, destaque) {
+  const baixado = i.ativo === false; const st = i.status || 'nao_informado';
+  const badge = baixado ? `<span class="inv-bd inv-bd-baixa" title="${_invEsc((i.baixa && i.baixa.motivo) || '')}">Baixado</span>` : `<span class="inv-bd inv-bd-${st}">${invStatusRotulo(st)}</span>`;
+  return `<tr class="${baixado ? 'inv-baixado' : ''}${destaque ? ' inv-hit' : ''}" data-id="${_invEsc(i.id)}">
+        <td>${_invEsc(invLocal(i.local).nome)}${i.aConfirmar ? ' <span class="inv-bd inv-bd-conf" title="Localização a confirmar">⚠ confirmar</span>' : ''}</td>
+        <td>${_invEsc(invTipoRotulo(i.tipo))}</td><td>${_invEsc(i.posicao || '—')}</td>
+        <td>${i.numero ? _invEsc(i.numero) : `<span style="color:var(--text3)" title="Sem número patrimonial — identificador interno">${_invEsc(i.idInterno || '—')}</span>`}</td>
+        <td>${badge}</td>
+        <td>${i.foto && i.foto.path ? `<button class="btn btn-sm btn-secondary inv-lupa" title="Ver foto" onclick="invVerFoto('${_invEsc(i.id)}')">🔍</button>` : '<span style="color:var(--text3)">—</span>'}</td>
+        <td style="white-space:nowrap"><button class="btn btn-sm btn-secondary" onclick="invAbrirHistorico('${_invEsc(i.id)}')">🕘 Histórico</button>${ed ? ` <button class="btn btn-sm btn-secondary" onclick="invAbrirForm('${_invEsc(i.id)}')">✏️ Editar</button> <button class="btn btn-sm btn-secondary" onclick="invAbrirTransferir('${_invEsc(i.id)}')">🔁 Transferir</button>` : ''}</td></tr>`;
+}
+function invTabelaPosto(itens) {
+  const ed = invPodeEditar(); const termo = _invNorm(_inv.f.busca);
+  const hit = i => !!termo && _invNorm([i.numero, i.idInterno, invTipoRotulo(i.tipo), i.posicao, i.obs].join(' | ')).includes(termo);
+  return `<div class="inv-tbwrap"><table class="inv-tb"><thead><tr><th>Posto</th><th>Equipamento</th><th>Posição</th><th>Número</th><th>Status</th><th>Foto</th><th>Ações</th></tr></thead><tbody>${itens.map(i => invLinhaHtml(i, ed, hit(i))).join('')}</tbody></table></div>`;
+}
+function invGruposFiltrados() {
+  const m = new Map();
+  invFiltrados().forEach(i => { if (!m.has(i.local)) m.set(i.local, []); m.get(i.local).push(i); });
+  return [...m.entries()].map(([key, itens]) => ({ key, nome: invLocal(key).nome, itens })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 function invAtualizaResultado() {
   const cards = document.getElementById('inv-cards'), tab = document.getElementById('inv-tabela'); if (!cards || !tab) return;
@@ -35431,26 +35466,47 @@ function invAtualizaResultado() {
   const ativos = lista.filter(i => i.ativo !== false);
   const cnt = s => ativos.filter(i => (i.status || 'nao_informado') === s).length;
   const baixados = lista.length - ativos.length;
+  const filtrado = invTemFiltro();
+  const sub = filtrado ? 'resultado filtrado' : 'total do inventário';
   cards.innerHTML = `
-    <div class="stat-card"><div class="label">Total de equipamentos</div><div class="value" id="inv-c-total">${ativos.length}</div><div class="sub">${baixados ? `+ ${baixados} baixado(s) listado(s)` : 'conforme filtros'}</div></div>
+    <div class="stat-card"><div class="label">${filtrado ? 'Equipamentos (filtrado)' : 'Total de equipamentos'}</div><div class="value" id="inv-c-total">${ativos.length}</div><div class="sub">${baixados ? `+ ${baixados} baixado(s) listado(s)` : sub}</div></div>
     <div class="stat-card"><div class="label">Operantes</div><div class="value" id="inv-c-op" style="color:var(--green)">${cnt('operante')}</div></div>
     <div class="stat-card"><div class="label">Inoperantes</div><div class="value" id="inv-c-inop" style="color:var(--red)">${cnt('inoperante')}</div></div>
     <div class="stat-card"><div class="label">Sem status informado</div><div class="value" id="inv-c-ni" style="color:var(--yellow)">${cnt('nao_informado')}</div></div>`;
+  const porTipo = new Map(); ativos.forEach(i => porTipo.set(i.tipo, (porTipo.get(i.tipo) || 0) + 1));
+  const tipos = [...porTipo.entries()].sort((a, b) => b[1] - a[1] || invTipoRotulo(a[0]).localeCompare(invTipoRotulo(b[0]), 'pt-BR'));
+  const eltp = document.getElementById('inv-tipos');
+  if (eltp) eltp.innerHTML = tipos.length ? `<span class="inv-tipos-t">Por equipamento${filtrado ? ' (filtrado)' : ''}:</span>${tipos.map(([t, n]) => `<span class="inv-tp"><b>${n}</b> ${_invEsc(invTipoRotulo(t))}</span>`).join('')}` : '';
   if (!lista.length) { tab.innerHTML = `<div class="card" style="padding:22px;color:var(--text3);text-align:center">${(_inv.itens || []).length ? 'Nenhum equipamento encontrado com os filtros atuais.' : 'Nenhum equipamento cadastrado ainda.' + (invPodeEditar() ? ' Use “Cadastro e Movimentações” para incluir' + (invEhAdm() ? ' ou “Importar planilha” para a carga inicial.' : '.') : '')}</div>`; return; }
-  const ed = invPodeEditar();
-  tab.innerHTML = `<table class="inv-tb"><thead><tr><th>Posto</th><th>Equipamento</th><th>Posição</th><th>Número</th><th>Status</th><th>Foto</th><th>Ações</th></tr></thead><tbody>
-    ${lista.slice(0, 600).map(i => {
-      const baixado = i.ativo === false; const st = i.status || 'nao_informado';
-      const badge = baixado ? `<span class="inv-bd inv-bd-baixa" title="${_invEsc((i.baixa && i.baixa.motivo) || '')}">Baixado</span>` : `<span class="inv-bd inv-bd-${st}">${invStatusRotulo(st)}</span>`;
-      return `<tr class="${baixado ? 'inv-baixado' : ''}" data-id="${_invEsc(i.id)}">
-        <td>${_invEsc(invLocal(i.local).nome)}${i.aConfirmar ? ' <span class="inv-bd inv-bd-conf" title="Localização a confirmar">⚠ confirmar</span>' : ''}</td>
-        <td>${_invEsc(invTipoRotulo(i.tipo))}</td><td>${_invEsc(i.posicao || '—')}</td>
-        <td>${i.numero ? _invEsc(i.numero) : `<span style="color:var(--text3)" title="Sem número patrimonial — identificador interno">${_invEsc(i.idInterno || '—')}</span>`}</td>
-        <td>${badge}</td>
-        <td>${i.foto && i.foto.path ? `<button class="btn btn-sm btn-secondary inv-lupa" title="Ver foto" onclick="invVerFoto('${_invEsc(i.id)}')">🔍</button>` : '<span style="color:var(--text3)">—</span>'}</td>
-        <td style="white-space:nowrap"><button class="btn btn-sm btn-secondary" onclick="invAbrirHistorico('${_invEsc(i.id)}')">🕘 Histórico</button>${ed ? ` <button class="btn btn-sm btn-secondary" onclick="invAbrirForm('${_invEsc(i.id)}')">✏️ Editar</button> <button class="btn btn-sm btn-secondary" onclick="invAbrirTransferir('${_invEsc(i.id)}')">🔁 Transferir</button>` : ''}</td></tr>`;
-    }).join('')}</tbody></table>${lista.length > 600 ? `<div style="color:var(--text3);font-size:12px;padding:8px">Mostrando 600 de ${lista.length}. Refine os filtros.</div>` : ''}`;
+  const grupos = invGruposFiltrados();
+  const barra = `<div class="inv-barra"><span class="inv-barra-n">${grupos.length} posto(s)${filtrado ? ' no resultado' : ''}</span><span><button class="btn btn-sm btn-secondary inv-mini-btn" onclick="invExpandirTodos()">⊞ Expandir todos</button> <button class="btn btn-sm btn-secondary inv-mini-btn" onclick="invRecolherTodos()">⊟ Recolher todos</button></span></div>`;
+  tab.innerHTML = barra + `<div class="inv-grupos">${grupos.map(g => {
+    const at = g.itens.filter(i => i.ativo !== false); const bx = g.itens.length - at.length;
+    const c = s => at.filter(i => (i.status || 'nao_informado') === s).length;
+    const pt = new Map(); at.forEach(i => pt.set(i.tipo, (pt.get(i.tipo) || 0) + 1));
+    const resumo = [...pt.entries()].sort((a, b) => b[1] - a[1] || invTipoRotulo(a[0]).localeCompare(invTipoRotulo(b[0]), 'pt-BR')).map(([t, n]) => `${_invEsc(invTipoRotulo(t))} (${n})`).join(' · ');
+    const conf = g.itens.filter(i => i.aConfirmar).length;
+    const ab = invAberto(g.key);
+    return `<div class="inv-posto ${ab ? 'aberto' : ''}" data-posto="${_invEsc(g.key)}">
+      <div class="inv-posto-h" role="button" tabindex="0" aria-expanded="${ab}" onclick="invTogglePosto(this.parentNode.dataset.posto)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();invTogglePosto(this.parentNode.dataset.posto)}">
+        <span class="inv-seta">▸</span><span class="inv-posto-nome">${_invEsc(g.nome)}</span><span class="inv-posto-tot" title="Equipamentos ativos no posto">${at.length}</span>
+        <span class="inv-posto-res">${resumo || '<i>sem equipamentos ativos</i>'}</span>
+        <span class="inv-posto-st"><span class="inv-st inv-st-op" title="Operantes">● ${c('operante')}</span><span class="inv-st inv-st-in" title="Inoperantes">● ${c('inoperante')}</span><span class="inv-st inv-st-ni" title="Sem status informado">● ${c('nao_informado')}</span>${conf ? `<span class="inv-st inv-st-cf" title="Localização a confirmar">⚠ ${conf}</span>` : ''}${bx ? `<span class="inv-st inv-st-bx" title="Baixados">⛔ ${bx}</span>` : ''}</span>
+      </div>
+      <div class="inv-posto-corpo">${ab ? invTabelaPosto(g.itens) : ''}</div></div>`;
+  }).join('')}</div>`;
 }
+function invTogglePosto(key) {
+  const busca = String(_inv.f.busca || '').trim();
+  const ab = invAberto(key);
+  if (busca) { if (ab) _inv.rec.add(key); else _inv.rec.delete(key); } else { if (ab) _inv.exp.delete(key); else _inv.exp.add(key); }
+  const el = [...document.querySelectorAll('#inv-tabela .inv-posto')].find(x => x.dataset.posto === key); if (!el) return invAtualizaResultado();
+  const itens = invFiltrados().filter(i => i.local === key);
+  el.classList.toggle('aberto', !ab); el.querySelector('.inv-posto-h').setAttribute('aria-expanded', String(!ab));
+  el.querySelector('.inv-posto-corpo').innerHTML = !ab ? invTabelaPosto(itens) : '';
+}
+function invExpandirTodos() { const busca = String(_inv.f.busca || '').trim(); invGruposFiltrados().forEach(g => { if (busca) _inv.rec.delete(g.key); else _inv.exp.add(g.key); }); invAtualizaResultado(); }
+function invRecolherTodos() { const busca = String(_inv.f.busca || '').trim(); invGruposFiltrados().forEach(g => { if (busca) _inv.rec.add(g.key); else _inv.exp.delete(g.key); }); invAtualizaResultado(); }
 
 // ── Cadastro e Movimentações ──
 function invSelLocais(id, sel, vazio) {
