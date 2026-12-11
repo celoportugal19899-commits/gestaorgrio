@@ -2733,14 +2733,13 @@ const PosCanalLabels = {
       <datalist id="dl-bko-procedimentos-edit"></datalist>
     </div>
     <div class="form-group"><label class="form-label">Observação</label><textarea class="form-textarea" id="bkoedit-observacao" maxlength="500"></textarea></div>
-    <div class="form-group"><label class="form-label">Criticidade</label>
-      <select class="form-select" id="bkoedit-criticidade" onchange="_bkoAtualizarBadgeCriticidade('bkoedit-criticidade','bkoedit-criticidade-badge')">
-        <option value="baixa">🟢 Baixa</option>
-        <option value="media">🟡 Média</option>
-        <option value="alta">🟠 Alta</option>
-        <option value="critico">🔴 Crítico</option>
-      </select>
-      <div id="bkoedit-criticidade-badge" style="margin-top:6px"></div>
+    <div class="form-group"><label class="form-label">Situação da demanda</label>
+      <select class="form-select" id="bkoedit-situacao"><option value="">— Selecione —</option><option value="pendente">🟡 Pendente</option><option value="finalizado">🟢 Finalizado</option></select>
+      <div id="bkoedit-situacao-aviso" style="font-size:11px;color:var(--yellow);margin-top:4px;display:none">Registro antigo sem situação definida — classifique como Pendente ou Finalizado.</div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="form-group"><label class="form-label">Ponto de Fornecimento <span style="font-weight:400;color:var(--text3)">(PF)</span></label><input class="form-input" id="bkoedit-pf" type="text" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="opcional"></div>
+      <div class="form-group"><label class="form-label">Número do Caso</label><input class="form-input" id="bkoedit-caso" type="text" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="opcional"></div>
     </div>
     <div style="font-size:11px;color:var(--text3);margin:4px 0 8px">A alteração fica registrada para auditoria (valores anteriores e novos, usuário, data/hora).</div>
     <div style="display:flex;gap:10px;margin-top:8px">
@@ -25674,6 +25673,14 @@ let _bkoHistPagina = [];
 let _bkoHistFimAlcancado = false;
 let _bkoHistBusca = '';
 let _bkoHistErro = null;
+// Histórico: _bkoHistPagina guarda TODOS os registros ativos (1 leitura, em cache); filtros, busca, indicadores e paginação são locais.
+let _bkoHistCarregadoEm = 0;
+let _bkoHistCarregando = false;
+let _bkoHistPag = 1;
+let _bkoHistSit = '';
+const _BKO_HIST_POR_PAGINA = 10;
+const _BKO_HIST_CACHE_MS = 15 * 60 * 1000;
+function _bkoEsc(v) { return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 async function renderControleBackoffice() {
   if (!podeVerControleBackoffice()) return;
@@ -26295,9 +26302,14 @@ function renderBkoNovo() {
       <div class="form-group"><label class="form-label">Observação <span style="font-weight:400;color:var(--text3)" id="bko-obs-count">0/500</span></label>
         <textarea class="form-textarea" id="bko-observacao" maxlength="500" oninput="document.getElementById('bko-obs-count').textContent=this.value.length+'/500'"></textarea>
       </div>
-      <div class="form-group"><label class="form-label">Criticidade</label>
-        <select class="form-select" id="bko-criticidade" onchange="_bkoAtualizarBadgeCriticidade('bko-criticidade','bko-criticidade-badge')">${_BKO_CRITICIDADE_OPCOES.map(o=>`<option value="${o.v}" ${o.v==='baixa'?'selected':''}>${o.icone} ${o.label}</option>`).join('')}</select>
-        <div id="bko-criticidade-badge" style="margin-top:6px">${_bkoBadgeCriticidade('baixa')}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="form-group"><label class="form-label">Ponto de Fornecimento <span style="font-weight:400;color:var(--text3)">(PF — opcional)</span></label>
+          <input class="form-input" id="bko-pf" type="text" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="Nº do PF do cliente"></div>
+        <div class="form-group"><label class="form-label">Número do Caso <span style="font-weight:400;color:var(--text3)">(opcional)</span></label>
+          <input class="form-input" id="bko-caso" type="text" inputmode="numeric" maxlength="30" autocomplete="off" placeholder="Caso / protocolo"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Situação da demanda <span style="color:var(--red)">*</span></label>
+        <select class="form-select" id="bko-situacao"><option value="" selected disabled>Selecione…</option><option value="finalizado">🟢 Finalizado — concluída, sem pendências</option><option value="pendente">🟡 Pendente — ainda depende de ação ou resolução</option></select>
       </div>
       <div style="display:flex;gap:10px;margin-top:8px;flex-wrap:wrap">
         <button class="btn btn-secondary" onclick="bkoLimparForm()">Limpar</button>
@@ -26330,8 +26342,8 @@ function bkoLimparForm() {
   bkoAtualizarProcedimentosDisponiveis();
   const o = document.getElementById('bko-observacao'); if (o) o.value = '';
   const c = document.getElementById('bko-obs-count'); if (c) c.textContent = '0/500';
-  const crit = document.getElementById('bko-criticidade'); if (crit) crit.value = 'baixa';
-  _bkoAtualizarBadgeCriticidade('bko-criticidade','bko-criticidade-badge');
+  const sit = document.getElementById('bko-situacao'); if (sit) sit.value = '';
+  ['bko-pf','bko-caso'].forEach(i => { const el = document.getElementById(i); if (el) el.value = ''; });
 }
 
 async function bkoSalvar(manterEAdicionarOutro) {
@@ -26340,7 +26352,9 @@ async function bkoSalvar(manterEAdicionarOutro) {
   const areaNome = document.getElementById('bko-area').value.trim();
   const procNome = document.getElementById('bko-procedimento').value.trim();
   const observacao = document.getElementById('bko-observacao').value.trim();
-  const criticidade = document.getElementById('bko-criticidade')?.value || 'baixa';
+  const situacao = document.getElementById('bko-situacao')?.value || '';
+  const pontoFornecimento = (document.getElementById('bko-pf')?.value || '').trim();
+  const numeroCaso = (document.getElementById('bko-caso')?.value || '').trim();
 
   const hoje = new Date().toISOString().slice(0,10);
   if (!data) { toast('Informe a data', 'err'); return; }
@@ -26350,27 +26364,33 @@ async function bkoSalvar(manterEAdicionarOutro) {
   if (!area) { toast('Selecione uma área válida da lista', 'err'); return; }
   const proc = _bkoProcedimentos.find(p => p.nome === procNome && p.areaId === area.id && p.ativo !== false);
   if (!proc) { toast('Selecione um procedimento válido da lista', 'err'); return; }
+  if (situacao !== 'finalizado' && situacao !== 'pendente') { toast('Selecione a situação da demanda: Finalizado ou Pendente', 'err'); document.getElementById('bko-situacao')?.focus(); return; }
 
   try {
     const operacaoId = await getOperacaoId();
     const ref = db.collection('controleBackoffice').doc();
+    const agoraISO = new Date().toISOString();
     const novoDoc = {
       id: ref.id, data, mesRef: data.slice(0,7),
       posto: postoNome, areaId: area.id, areaNome: area.nome,
       procedimentoId: proc.id, procedimentoNome: proc.nome,
       observacao, registradoPor: currentUser.name, registradoPorEmail: currentUser.email,
-      criadoEm: new Date().toISOString(), ativo: true, operacaoId,
-      criticidade, statusAcompanhamento: 'aberto', normalizadoEm: null, normalizadoPor: null, normalizadoPorEmail: null
+      criadoEm: agoraISO, ativo: true, operacaoId,
+      situacao, pontoFornecimento, numeroCaso,
+      statusAcompanhamento: situacao === 'finalizado' ? 'normalizado' : 'aberto',
+      normalizadoEm: situacao === 'finalizado' ? agoraISO : null, normalizadoPor: situacao === 'finalizado' ? currentUser.name : null, normalizadoPorEmail: situacao === 'finalizado' ? currentUser.email : null
     };
     await ref.set(novoDoc);
     toast('✅ Registro salvo', 'ok');
-    if (criticidade === 'critico') bkoNotificarCasoCritico(novoDoc, 'novo');
+    // mantém o cache do Histórico (indicadores/lista) coerente sem nova leitura
+    if (_bkoHistCarregadoEm && !_bkoHistPagina.some(x => x.id === novoDoc.id)) _bkoHistPagina.unshift(novoDoc);
     if (manterEAdicionarOutro) {
       document.getElementById('bko-posto').value = '';
       document.getElementById('bko-area').value = '';
       bkoAtualizarProcedimentosDisponiveis();
       document.getElementById('bko-observacao').value = '';
       document.getElementById('bko-obs-count').textContent = '0/500';
+      ['bko-pf','bko-caso','bko-situacao'].forEach(i => { const el = document.getElementById(i); if (el) el.value = ''; });
       document.getElementById('bko-posto').focus();
     } else {
       bkoLimparForm();
@@ -26396,7 +26416,7 @@ function _bkoRenderUltimos() {
   if (!_bkoUltimosHoje.length) { wrap.innerHTML = '<div style="color:var(--text3);font-size:13px">Nenhum registro hoje ainda.</div>'; return; }
   wrap.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:760px">
     <thead><tr style="border-bottom:1px solid rgba(255,255,255,.15);background:var(--surface3)">
-      ${['Hora','Posto','Área','Procedimento','Observação','Ações'].map(h=>`<th style="padding:7px 10px;text-align:left;color:var(--text3);font-weight:600">${h}</th>`).join('')}
+      ${['Hora','Posto','Área','Procedimento','Situação','Observação','Ações'].map(h=>`<th style="padding:7px 10px;text-align:left;color:var(--text3);font-weight:600">${h}</th>`).join('')}
     </tr></thead>
     <tbody>${_bkoUltimosHoje.map(r=>`
       <tr style="border-bottom:1px solid rgba(255,255,255,.04)">
@@ -26404,6 +26424,7 @@ function _bkoRenderUltimos() {
         <td style="padding:6px 10px;white-space:nowrap">${r.posto}</td>
         <td style="padding:6px 10px;white-space:nowrap">${r.areaNome}</td>
         <td style="padding:6px 10px;white-space:nowrap">${r.procedimentoNome}</td>
+        <td style="padding:6px 10px;white-space:nowrap">${_bkoBadgeSituacao(bkoSituacao(r))}</td>
         <td style="padding:6px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.observacao||''}">${r.observacao||'—'}</td>
         <td style="padding:6px 10px;white-space:nowrap">
           <button class="btn btn-sm btn-secondary" onclick="bkoAbrirEdicao('${r.id}')">✏️</button>
@@ -26432,8 +26453,11 @@ function bkoAbrirEdicao(id) {
   bkoEditAtualizarProcedimentos();
   document.getElementById('bkoedit-procedimento').value = r.procedimentoNome;
   document.getElementById('bkoedit-observacao').value = r.observacao || '';
-  document.getElementById('bkoedit-criticidade').value = r.criticidade || 'baixa';
-  _bkoAtualizarBadgeCriticidade('bkoedit-criticidade','bkoedit-criticidade-badge');
+  const sitAtual = bkoSituacao(r);
+  document.getElementById('bkoedit-situacao').value = sitAtual;
+  document.getElementById('bkoedit-situacao-aviso').style.display = sitAtual ? 'none' : 'block';
+  document.getElementById('bkoedit-pf').value = r.pontoFornecimento || '';
+  document.getElementById('bkoedit-caso').value = r.numeroCaso || '';
   document.getElementById('modal-bko-editar').classList.add('open');
 }
 
@@ -26457,7 +26481,10 @@ async function bkoSalvarEdicao() {
   const areaNome = document.getElementById('bkoedit-area').value.trim();
   const procNome = document.getElementById('bkoedit-procedimento').value.trim();
   const observacao = document.getElementById('bkoedit-observacao').value.trim();
-  const criticidade = document.getElementById('bkoedit-criticidade').value;
+  const situacaoNova = document.getElementById('bkoedit-situacao').value;
+  const pontoFornecimento = document.getElementById('bkoedit-pf').value.trim();
+  const numeroCaso = document.getElementById('bkoedit-caso').value.trim();
+  const situacaoAnterior = bkoSituacao(original);
 
   const hoje = new Date().toISOString().slice(0,10);
   if (!data || data > hoje) { toast('Data inválida', 'err'); return; }
@@ -26466,20 +26493,37 @@ async function bkoSalvarEdicao() {
   if (!area) { toast('Selecione uma área válida', 'err'); return; }
   const proc = _bkoProcedimentos.find(p => p.nome === procNome && p.areaId === area.id);
   if (!proc) { toast('Selecione um procedimento válido', 'err'); return; }
+  // Registro antigo sem situação pode seguir sem classificar; depois de classificado, não volta a ficar em branco.
+  if (!situacaoNova && situacaoAnterior) { toast('Informe a situação: Pendente ou Finalizado', 'err'); return; }
 
-  const valoresNovos = { data, mesRef: data.slice(0,7), posto: postoNome, areaId: area.id, areaNome: area.nome, procedimentoId: proc.id, procedimentoNome: proc.nome, observacao, criticidade };
-  const valoresAnteriores = { data: original.data, posto: original.posto, areaNome: original.areaNome, procedimentoNome: original.procedimentoNome, observacao: original.observacao || '', criticidade: original.criticidade || 'baixa' };
-  const criticidadeSubiuParaCritico = valoresAnteriores.criticidade !== 'critico' && criticidade === 'critico';
+  const valoresNovos = { data, mesRef: data.slice(0,7), posto: postoNome, areaId: area.id, areaNome: area.nome, procedimentoId: proc.id, procedimentoNome: proc.nome, observacao, pontoFornecimento, numeroCaso };
+  const valoresAnteriores = { data: original.data, posto: original.posto, areaNome: original.areaNome, procedimentoNome: original.procedimentoNome, observacao: original.observacao || '', pontoFornecimento: original.pontoFornecimento || '', numeroCaso: original.numeroCaso || '', situacao: situacaoAnterior || null };
+  const agoraISO = new Date().toISOString();
+  // A Situação reaproveita o status de acompanhamento já existente (Finalizado = normalizado), sem criar campo concorrente.
+  if (situacaoNova && situacaoNova !== situacaoAnterior) {
+    valoresNovos.situacao = situacaoNova;
+    if (situacaoNova === 'finalizado') {
+      valoresNovos.statusAcompanhamento = 'normalizado'; valoresNovos.normalizadoEm = agoraISO; valoresNovos.normalizadoPor = currentUser.name; valoresNovos.normalizadoPorEmail = currentUser.email;
+    } else {
+      valoresNovos.statusAcompanhamento = (original.statusAcompanhamento && original.statusAcompanhamento !== 'normalizado') ? original.statusAcompanhamento : 'aberto';
+      valoresNovos.normalizadoEm = null; valoresNovos.normalizadoPor = null; valoresNovos.normalizadoPorEmail = null;
+    }
+    valoresAnteriores.statusAcompanhamento = original.statusAcompanhamento || 'aberto';
+  } else if (situacaoNova && !original.situacao) {
+    valoresNovos.situacao = situacaoNova; // grava a situação já equivalente ao status legado
+  }
 
   try {
-    await db.collection('controleBackoffice').doc(id).update({ ...valoresNovos, editadoEm: new Date().toISOString(), editadoPor: currentUser.name });
+    const patch = { ...valoresNovos, editadoEm: agoraISO, editadoPor: currentUser.name };
+    await db.collection('controleBackoffice').doc(id).update(patch);
     const refAud = db.collection('controleBackofficeAuditoria').doc();
-    await refAud.set({ id: refAud.id, registroId: id, usuario: currentUser.name, usuarioEmail: currentUser.email, dataHora: new Date().toISOString(), tipo: 'edicao', valoresAnteriores, valoresNovos, operacaoId: original.operacaoId });
-    if (criticidadeSubiuParaCritico) bkoNotificarCasoCritico({ ...original, ...valoresNovos }, 'upgrade');
+    await refAud.set({ id: refAud.id, registroId: id, usuario: currentUser.name, usuarioEmail: currentUser.email, dataHora: agoraISO, tipo: 'edicao', valoresAnteriores, valoresNovos, operacaoId: original.operacaoId });
+    _bkoAplicarPatchEmTodosCaches(id, patch);
     closeModal('modal-bko-editar');
     toast('✅ Registro atualizado', 'ok');
     bkoCarregarUltimosHoje();
-    if (_bkoTabAtiva === 'historico') bkoRecarregarHistoricoAtual();
+    if (_bkoTabAtiva === 'historico') _bkoRenderTabelaHistorico();
+    if (_bkoTabAtiva === 'painel' && typeof bkoPainelAtualizarTudo === 'function') bkoPainelAtualizarTudo();
   } catch(e) { console.error(e); toast('Erro ao editar: ' + e.message, 'err'); }
 }
 
@@ -26790,34 +26834,35 @@ async function bkoCorrigirProcedimentoGrafia(id) {
   } catch(e) { console.error(e); toast('Erro: ' + e.message, 'err'); }
 }
 
-// ── Histórico (paginado — nunca lê a collection inteira) ──
+// ── Histórico: leitura única em cache + indicadores, filtros, busca e paginação locais (10 por página) ──
 function renderBkoHistorico(reset) {
   const wrap = document.getElementById('bko-historico-wrap'); if (!wrap) return;
   if (reset) {
+    // Reconstruções externas da tela (ex.: atualização de dados em tempo real) preservam filtros, busca, situação e página.
+    const IDS = ['bko-hist-fil-mes','bko-hist-fil-de','bko-hist-fil-ate','bko-hist-fil-posto','bko-hist-fil-area','bko-hist-fil-procedimento','bko-hist-fil-status'];
+    const jaMontado = !!document.getElementById('bko-hist-tabela');
+    const guardado = {}; if (jaMontado) IDS.forEach(id => { guardado[id] = document.getElementById(id)?.value || ''; });
     wrap.innerHTML = `
-      <input class="form-input" id="bko-hist-busca" placeholder="🔎 Pesquisar posto, área, procedimento ou observação..." oninput="bkoHistBuscar(this.value)" style="margin-bottom:4px">
-      <div style="font-size:11px;color:var(--text3);margin-bottom:12px">Esta busca pesquisa apenas nos registros já carregados na tela. Para buscar em toda a base, use os filtros de competência, período, posto, área ou procedimento abaixo.</div>
+      <div id="bko-hist-indicadores" style="margin-bottom:12px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <div id="bko-hist-sit" style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden"></div>
+        <input class="form-input" id="bko-hist-busca" placeholder="🔎 Pesquisar PF, nº do caso, posto, área, procedimento ou observação..." oninput="bkoHistBuscar(this.value)" style="flex:1;min-width:260px;max-width:560px">
+        <button class="btn btn-sm btn-secondary" onclick="bkoHistAtualizarBase()" title="Recarregar os registros do servidor">↻ Atualizar</button>
+      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-        <input class="form-input" id="bko-hist-fil-mes" type="month" style="width:150px" onchange="bkoRecarregarHistoricoAtual()">
-        <input class="form-input" id="bko-hist-fil-de" type="date" style="width:150px" onchange="bkoRecarregarHistoricoAtual()">
-        <input class="form-input" id="bko-hist-fil-ate" type="date" style="width:150px" onchange="bkoRecarregarHistoricoAtual()">
-        <input class="form-input" id="bko-hist-fil-posto" list="dl-bko-postos-hist" placeholder="Posto..." style="width:180px" onchange="bkoRecarregarHistoricoAtual()">
+        <input class="form-input" id="bko-hist-fil-mes" type="month" style="width:150px" onchange="bkoHistFiltrar()">
+        <input class="form-input" id="bko-hist-fil-de" type="date" style="width:150px" onchange="bkoHistFiltrar()">
+        <input class="form-input" id="bko-hist-fil-ate" type="date" style="width:150px" onchange="bkoHistFiltrar()">
+        <input class="form-input" id="bko-hist-fil-posto" list="dl-bko-postos-hist" placeholder="Posto..." style="width:180px" onchange="bkoHistFiltrar()">
         <datalist id="dl-bko-postos-hist">${[...TODOS_POSTOS_RG].sort((a,b)=>a.localeCompare(b,'pt')).map(p=>`<option value="${p}">`).join('')}</datalist>
         <select class="form-select" id="bko-hist-fil-area" style="width:170px" onchange="bkoHistAreaMudou()">
           <option value="">Todas as áreas</option>
           ${_bkoAreas.slice().sort((a,b)=>a.nome.localeCompare(b.nome,'pt')).map(a=>`<option value="${a.id}">${a.nome}</option>`).join('')}
         </select>
-        <select class="form-select" id="bko-hist-fil-procedimento" style="width:190px" onchange="bkoRecarregarHistoricoAtual()">
+        <select class="form-select" id="bko-hist-fil-procedimento" style="width:190px" onchange="bkoHistFiltrar()">
           <option value="">Todos os procedimentos</option>
         </select>
-        <select class="form-select" id="bko-hist-fil-criticidade" style="width:150px" onchange="bkoRecarregarHistoricoAtual()">
-          <option value="">Toda criticidade</option>
-          <option value="baixa">🟢 Baixa</option>
-          <option value="media">🟡 Média</option>
-          <option value="alta">🟠 Alta</option>
-          <option value="critico">🔴 Crítico</option>
-        </select>
-        <select class="form-select" id="bko-hist-fil-status" style="width:170px" onchange="bkoRecarregarHistoricoAtual()">
+        <select class="form-select" id="bko-hist-fil-status" style="width:170px" onchange="bkoHistFiltrar()">
           <option value="">Todo status</option>
           <option value="aberto">Aberto</option>
           <option value="em_acompanhamento">Em acompanhamento</option>
@@ -26826,16 +26871,64 @@ function renderBkoHistorico(reset) {
         </select>
         <button class="btn btn-sm btn-secondary" onclick="bkoLimparFiltrosHistorico()">✕ Limpar filtros</button>
       </div>
+      <div id="bko-hist-resumo" style="font-size:12px;color:var(--text3);margin-bottom:8px"></div>
       <div id="bko-hist-tabela"></div>
-      <div style="text-align:center;margin-top:12px">
-        <button class="btn btn-sm btn-secondary" id="bko-hist-carregar-mais" onclick="bkoCarregarMaisHistorico()" style="display:none">Carregar mais</button>
-      </div>
+      <div id="bko-hist-nav" style="display:flex;justify-content:center;align-items:center;gap:14px;margin-top:12px;font-size:13px"></div>
     `;
-    _bkoHistCursor = null; _bkoHistPagina = []; _bkoHistFimAlcancado = false; _bkoHistBusca = '';
-    bkoRecarregarHistoricoAtual();
+    if (jaMontado) {
+      const areaEl = document.getElementById('bko-hist-fil-area'); if (areaEl) { areaEl.value = guardado['bko-hist-fil-area']; bkoHistAreaMudouSemRender(); }
+      IDS.forEach(id => { const el = document.getElementById(id); if (el && id !== 'bko-hist-fil-area') el.value = guardado[id]; });
+      const bEl = document.getElementById('bko-hist-busca'); if (bEl) bEl.value = _bkoHistBusca || '';
+    } else { _bkoHistPag = 1; _bkoHistSit = ''; _bkoHistBusca = ''; }
+    _bkoHistRenderSit();
   }
+  bkoHistGarantirCarga(!!reset && (Date.now() - _bkoHistCarregadoEm > _BKO_HIST_CACHE_MS));
 }
 
+// 1 leitura (operacaoId + ativo) reaproveitada entre abas, filtros, edição e finalização; novo ciclo só após 15 min ou em "Atualizar".
+async function bkoHistGarantirCarga(forcar) {
+  if (_bkoHistCarregando) return;
+  if (_bkoHistCarregadoEm && !forcar) { _bkoRenderTabelaHistorico(); return; }
+  _bkoHistCarregando = true; _bkoHistErro = null;
+  const tabEl = document.getElementById('bko-hist-tabela');
+  if (tabEl && !_bkoHistPagina.length) tabEl.innerHTML = '<div style="color:var(--text3);padding:20px">Carregando histórico…</div>';
+  try {
+    const operacaoId = await getOperacaoId();
+    const snap = await db.collection('controleBackoffice').where('operacaoId','==',operacaoId).where('ativo','==',true).get();
+    _bkoHistPagina = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    _bkoHistCarregadoEm = Date.now();
+  } catch(e) {
+    console.error(e);
+    _bkoHistErro = e.message || 'Erro desconhecido';
+    toast('Erro ao carregar o histórico', 'err');
+  }
+  _bkoHistCarregando = false;
+  _bkoRenderTabelaHistorico();
+}
+function bkoHistAtualizarBase() { _bkoHistCarregadoEm = 0; bkoHistGarantirCarga(true); }
+
+// Situação efetiva do registro. Campo novo "situacao" manda; registros antigos só são classificados
+// quando já existe ação explícita equivalente no status de acompanhamento (normalizado → Finalizado;
+// em acompanhamento/aguardando retorno → Pendente). "aberto" padrão/legado fica SEM situação (a revisar).
+function bkoSituacao(r) {
+  if (!r) return '';
+  if (r.situacao === 'finalizado' || r.situacao === 'pendente') return r.situacao;
+  const st = r.statusAcompanhamento;
+  if (st === 'normalizado') return 'finalizado';
+  if (st === 'em_acompanhamento' || st === 'aguardando_retorno') return 'pendente';
+  return '';
+}
+function _bkoBadgeSituacao(v) {
+  const o = v === 'finalizado' ? { l:'Finalizado', c:'#3fb950' } : v === 'pendente' ? { l:'Pendente', c:'#d4a72c' } : { l:'Sem situação', c:'#8b8b98' };
+  return `<span style="display:inline-flex;align-items:center;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:${o.c}22;color:${o.c};border:1px solid ${o.c}55">${o.l}</span>`;
+}
+
+function bkoHistAreaMudouSemRender() {
+  const areaId = document.getElementById('bko-hist-fil-area').value;
+  const selProc = document.getElementById('bko-hist-fil-procedimento');
+  const procs = areaId ? _bkoProcedimentos.filter(p => p.areaId === areaId).sort((a,b)=>a.nome.localeCompare(b.nome,'pt')) : [];
+  selProc.innerHTML = '<option value="">Todos os procedimentos</option>' + procs.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('');
+}
 function bkoHistAreaMudou() {
   const areaId = document.getElementById('bko-hist-fil-area').value;
   const selProc = document.getElementById('bko-hist-fil-procedimento');
@@ -26844,91 +26937,103 @@ function bkoHistAreaMudou() {
     const procs = _bkoProcedimentos.filter(p => p.areaId === areaId).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
     selProc.innerHTML = '<option value="">Todos os procedimentos</option>' + procs.map(p=>`<option value="${p.id}">${p.nome}</option>`).join('');
   }
-  bkoRecarregarHistoricoAtual();
+  bkoHistFiltrar();
 }
 
+function bkoHistSetSituacao(v) { _bkoHistSit = v; _bkoHistPag = 1; _bkoHistRenderSit(); _bkoRenderTabelaHistorico(); }
+function _bkoHistRenderSit() {
+  const el = document.getElementById('bko-hist-sit'); if (!el) return;
+  const ops = [['','Todos'],['pendente','Pendentes'],['finalizado','Finalizados']];
+  if (_bkoHistSit === 'sem') ops.push(['sem','Sem situação']);
+  el.innerHTML = ops.map(([v,l]) => `<button type="button" data-sit="${v}" onclick="bkoHistSetSituacao('${v}')" style="border:0;border-right:1px solid var(--border);padding:7px 14px;font-size:12px;font-weight:600;cursor:pointer;background:${_bkoHistSit===v?'var(--surface3)':'transparent'};color:${_bkoHistSit===v?(v==='pendente'?'var(--yellow)':'var(--text)'):'var(--text3)'}">${l}</button>`).join('');
+}
+
+function bkoHistFiltrar() { _bkoHistPag = 1; _bkoRenderTabelaHistorico(); }
 function bkoLimparFiltrosHistorico() {
-  ['bko-hist-fil-mes','bko-hist-fil-de','bko-hist-fil-ate','bko-hist-fil-posto','bko-hist-fil-criticidade','bko-hist-fil-status'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  ['bko-hist-fil-mes','bko-hist-fil-de','bko-hist-fil-ate','bko-hist-fil-posto','bko-hist-fil-status','bko-hist-busca'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   const a = document.getElementById('bko-hist-fil-area'); if (a) a.value = '';
+  _bkoHistBusca = ''; _bkoHistSit = ''; _bkoHistRenderSit();
   bkoHistAreaMudou();
 }
-
-async function bkoRecarregarHistoricoAtual() {
-  _bkoHistCursor = null; _bkoHistPagina = []; _bkoHistFimAlcancado = false;
-  await bkoCarregarMaisHistorico();
-}
-
-async function bkoCarregarMaisHistorico() {
-  _bkoHistErro = null;
-  try {
-    const operacaoId = await getOperacaoId();
-    let q = db.collection('controleBackoffice').where('operacaoId','==',operacaoId).where('ativo','==',true);
-
-    const mes = document.getElementById('bko-hist-fil-mes')?.value || '';
-    const de = document.getElementById('bko-hist-fil-de')?.value || '';
-    const ate = document.getElementById('bko-hist-fil-ate')?.value || '';
-    const posto = document.getElementById('bko-hist-fil-posto')?.value || '';
-    const areaId = document.getElementById('bko-hist-fil-area')?.value || '';
-    const procId = document.getElementById('bko-hist-fil-procedimento')?.value || '';
-    const criticidadeFil = document.getElementById('bko-hist-fil-criticidade')?.value || '';
-    const statusFil = document.getElementById('bko-hist-fil-status')?.value || '';
-
-    if (mes) q = q.where('mesRef','==',mes);
-    if (posto) q = q.where('posto','==',posto);
-    if (areaId) q = q.where('areaId','==',areaId);
-    if (procId) q = q.where('procedimentoId','==',procId);
-    if (criticidadeFil) q = q.where('criticidade','==',criticidadeFil);
-    if (statusFil) q = q.where('statusAcompanhamento','==',statusFil);
-    if (de) q = q.where('data','>=',de);
-    if (ate) q = q.where('data','<=',ate);
-
-    q = q.orderBy('data','desc').orderBy('criadoEm','desc').limit(50);
-    if (_bkoHistCursor) q = q.startAfter(_bkoHistCursor);
-
-    const snap = await q.get();
-    if (snap.empty) { _bkoHistFimAlcancado = true; }
-    else {
-      _bkoHistCursor = snap.docs[snap.docs.length-1];
-      _bkoHistPagina = _bkoHistPagina.concat(snap.docs.map(d => ({id: d.id, ...d.data()})));
-      if (snap.docs.length < 50) _bkoHistFimAlcancado = true;
-    }
-  } catch(e) {
-    console.error(e);
-    _bkoHistErro = e.message || 'Erro desconhecido';
-    toast('Erro ao carregar histórico — pode ser necessário criar um índice composto no Firestore (ver console)', 'err');
-  }
-  _bkoRenderTabelaHistorico();
-}
+// Mantida por compatibilidade: após editar/atualizar um caso, re-renderiza a partir do cache (sem nova leitura).
+function bkoRecarregarHistoricoAtual() { _bkoRenderTabelaHistorico(); }
 
 function bkoHistBuscar(v) {
-  _bkoHistBusca = v;
+  _bkoHistBusca = v; _bkoHistPag = 1;
   clearTimeout(window._bkoHistBuscaDebounce);
   window._bkoHistBuscaDebounce = setTimeout(_bkoRenderTabelaHistorico, 120);
 }
 
+function _bkoHistFiltrarLista(opt) {
+  const g = id => document.getElementById(id)?.value || '';
+  const mes = g('bko-hist-fil-mes'), de = g('bko-hist-fil-de'), ate = g('bko-hist-fil-ate'), posto = g('bko-hist-fil-posto');
+  const areaId = g('bko-hist-fil-area'), procId = g('bko-hist-fil-procedimento'), statusFil = g('bko-hist-fil-status');
+  const bn = normalizarBusca(_bkoHistBusca), bnAlnum = bn.replace(/[^a-z0-9]/g, '');
+  const ignorarSit = opt && opt.ignorarSituacao;
+  return _bkoHistPagina.filter(r => {
+    if (mes && r.mesRef !== mes) return false;
+    if (de && (r.data||'') < de) return false;
+    if (ate && (r.data||'') > ate) return false;
+    if (posto && r.posto !== posto) return false;
+    if (areaId && r.areaId !== areaId) return false;
+    if (procId && r.procedimentoId !== procId) return false;
+    if (statusFil && (r.statusAcompanhamento||'aberto') !== statusFil) return false;
+    if (!ignorarSit && _bkoHistSit) { const sit = bkoSituacao(r); if (_bkoHistSit === 'sem' ? !!sit : sit !== _bkoHistSit) return false; }
+    if (bn) {
+      const pf = String(r.pontoFornecimento||''), caso = String(r.numeroCaso||'');
+      const num = (v) => normalizarBusca(v).replace(/[^a-z0-9]/g, '');
+      const hit = normalizarBusca(pf).includes(bn) || normalizarBusca(caso).includes(bn) || (bnAlnum && (num(pf).includes(bnAlnum) || num(caso).includes(bnAlnum))) ||
+        normalizarBusca(r.posto||'').includes(bn) || normalizarBusca(r.areaNome||'').includes(bn) ||
+        normalizarBusca(r.procedimentoNome||'').includes(bn) || normalizarBusca(r.observacao||'').includes(bn);
+      if (!hit) return false;
+    }
+    return true;
+  }).sort((a,b) => (b.data||'').localeCompare(a.data||'') || (b.criadoEm||'').localeCompare(a.criadoEm||''));
+}
+
+function _bkoHistRenderIndicadores() {
+  const el = document.getElementById('bko-hist-indicadores'); if (!el) return;
+  const todos = _bkoHistPagina; let pend = 0, fin = 0, sem = 0;
+  todos.forEach(r => { const s = bkoSituacao(r); if (s === 'pendente') pend++; else if (s === 'finalizado') fin++; else sem++; });
+  const tile = (rot, val, cor, extra, destaque, clique) => `<div ${clique?`onclick="bkoHistSetSituacao('${clique}')" style="cursor:pointer;`:'style="'}flex:1;min-width:130px;background:var(--surface);border:1px solid ${destaque?cor+'66':'var(--border)'};${destaque?`border-left:3px solid ${cor};`:''}border-radius:10px;padding:9px 14px"><div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;font-weight:600">${rot}</div><div style="font-size:22px;font-weight:700;font-family:'IBM Plex Mono',monospace;color:${cor};line-height:1.25">${val}</div>${extra||''}</div>`;
+  el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:stretch">
+      ${tile('Total de registros', todos.length, 'var(--text)', sem ? `<div style="font-size:11px;color:var(--text3)">${sem} sem situação</div>` : '', false, '')}
+      ${tile('Pendentes', pend, 'var(--yellow)', '<div style="font-size:11px;color:var(--text3)">aguardando resolução</div>', pend>0, 'pendente')}
+      ${tile('Finalizados', fin, 'var(--green)', '', false, 'finalizado')}
+    </div>${sem ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">⚠ ${sem} registro(s) antigo(s) sem situação definida — não entram em Pendentes nem Finalizados. <a href="javascript:void 0" onclick="bkoHistSetSituacao('sem')" style="color:var(--yellow)">Ver para revisar</a></div>` : ''}`;
+}
+
+function bkoHistIrPagina(n) { _bkoHistPag = n; _bkoRenderTabelaHistorico(); }
+
 function _bkoRenderTabelaHistorico() {
   const tabEl = document.getElementById('bko-hist-tabela'); if (!tabEl) return;
-  const btnMais = document.getElementById('bko-hist-carregar-mais');
-  const bn = normalizarBusca(_bkoHistBusca);
-  const filtrados = bn ? _bkoHistPagina.filter(r =>
-    normalizarBusca(r.posto||'').includes(bn) ||
-    normalizarBusca(r.areaNome||'').includes(bn) ||
-    normalizarBusca(r.procedimentoNome||'').includes(bn) ||
-    normalizarBusca(r.observacao||'').includes(bn)
-  ) : _bkoHistPagina;
+  _bkoHistRenderIndicadores(); _bkoHistRenderSit();
+  const resumo = document.getElementById('bko-hist-resumo'), nav = document.getElementById('bko-hist-nav');
+  if (_bkoHistCarregando && !_bkoHistPagina.length) return;
+  const filtrados = _bkoHistFiltrarLista();
+  const total = filtrados.length, porPag = _BKO_HIST_POR_PAGINA;
+  const paginas = Math.max(1, Math.ceil(total / porPag));
+  if (_bkoHistPag > paginas) _bkoHistPag = paginas;
+  if (_bkoHistPag < 1) _bkoHistPag = 1;
+  const ini = (_bkoHistPag - 1) * porPag, pagina = filtrados.slice(ini, ini + porPag);
 
-  if (!filtrados.length) {
+  if (!total) {
     tabEl.innerHTML = _bkoHistErro
-      ? `<div class="empty"><p>⚠ Erro ao consultar o histórico — os registros não puderam ser lidos do Firestore.</p><p style="font-size:11px;color:var(--text3);margin-top:6px">Pode ser necessário criar um índice composto (ver detalhes no console do navegador). Detalhe: ${_bkoHistErro}</p><button class="btn btn-sm btn-secondary" style="margin-top:10px" onclick="bkoRecarregarHistoricoAtual()">🔄 Tentar novamente</button></div>`
-      : bn
-      ? `<div class="empty"><p>Nenhum resultado para "${_bkoHistBusca}" nos ${_bkoHistPagina.length} registro(s) já carregado(s).</p><p style="font-size:12px;color:var(--text3);margin-top:4px">${_bkoHistFimAlcancado ? 'Todos os registros do filtro atual já foram carregados.' : 'Pode haver mais resultados — clique em "Carregar mais" ou refine com os filtros estruturados acima.'}</p></div>`
-      : '<div class="empty"><p>Nenhum registro encontrado</p></div>';
-  } else {
-    tabEl.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:1180px">
+      ? `<div class="empty"><p>⚠ Erro ao consultar o histórico — os registros não puderam ser lidos do Firestore.</p><p style="font-size:11px;color:var(--text3);margin-top:6px">Detalhe: ${_bkoEsc(_bkoHistErro)}</p><button class="btn btn-sm btn-secondary" style="margin-top:10px" onclick="bkoHistAtualizarBase()">Tentar novamente</button></div>`
+      : '<div class="empty"><p>Nenhum registro encontrado com os filtros atuais</p></div>';
+    if (resumo) resumo.textContent = '';
+    if (nav) nav.innerHTML = '';
+    return;
+  }
+  if (resumo) resumo.textContent = `Exibindo ${ini+1}–${ini+pagina.length} de ${total} registro${total===1?'':'s'}${total !== _bkoHistPagina.length ? ` (filtrado, de ${_bkoHistPagina.length} no total)` : ''}`;
+  const btnNav = (lbl, alvo, ativo) => `<button class="btn btn-sm btn-secondary" ${ativo?`onclick="bkoHistIrPagina(${alvo})"`:'disabled style="opacity:.4;cursor:default"'}>${lbl}</button>`;
+  if (nav) nav.innerHTML = `${btnNav('‹ Anterior', _bkoHistPag-1, _bkoHistPag>1)}<span style="color:var(--text2)">Página <strong>${_bkoHistPag}</strong> de <strong>${paginas}</strong></span>${btnNav('Próxima ›', _bkoHistPag+1, _bkoHistPag<paginas)}`;
+
+  tabEl.innerHTML = `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:1280px">
       <thead><tr style="border-bottom:1px solid rgba(255,255,255,.15);background:var(--surface3)">
-        ${['Data','Posto','Supervisor','Área','Procedimento','Criticidade','Status','Observação','Registrado por','Última atualização','Normalizado em','Data/Hora','Origem','Ações'].map(h=>`<th style="padding:7px 10px;text-align:left;color:var(--text3);font-weight:600;white-space:nowrap">${h}</th>`).join('')}
+        ${['Data','Posto','Supervisor','Área','Procedimento','PF','Nº do Caso','Situação','Status','Observação','Registrado por','Última atualização','Normalizado em','Data/Hora','Origem','Ações'].map(h=>`<th style="padding:7px 10px;text-align:left;color:var(--text3);font-weight:600;white-space:nowrap">${h}</th>`).join('')}
       </tr></thead>
-      <tbody>${filtrados.map(r => {
+      <tbody>${pagina.map(r => {
         const supervisor = allPostos.find(p => p.nome === r.posto)?.supervisor || '—';
         return `<tr style="border-bottom:1px solid rgba(255,255,255,.04)">
           <td style="padding:6px 10px;white-space:nowrap">${(r.data||'').split('-').reverse().join('/')}</td>
@@ -26936,9 +27041,11 @@ function _bkoRenderTabelaHistorico() {
           <td style="padding:6px 10px;white-space:nowrap">${supervisor}</td>
           <td style="padding:6px 10px;white-space:nowrap">${r.areaNome}</td>
           <td style="padding:6px 10px;white-space:nowrap">${r.procedimentoNome}</td>
-          <td style="padding:6px 10px;white-space:nowrap">${_bkoBadgeCriticidade(r.criticidade||'baixa')}</td>
+          <td style="padding:6px 10px;white-space:nowrap;font-family:'IBM Plex Mono',monospace">${r.pontoFornecimento ? _bkoEsc(r.pontoFornecimento) : '—'}</td>
+          <td style="padding:6px 10px;white-space:nowrap;font-family:'IBM Plex Mono',monospace">${r.numeroCaso ? _bkoEsc(r.numeroCaso) : '—'}</td>
+          <td style="padding:6px 10px;white-space:nowrap">${_bkoBadgeSituacao(bkoSituacao(r))}</td>
           <td style="padding:6px 10px;white-space:nowrap">${_bkoBadgeStatus(r.statusAcompanhamento||'aberto')}</td>
-          <td style="padding:6px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.observacao||''}">${r.observacao||'—'}</td>
+          <td style="padding:6px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_bkoEsc(r.observacao||'')}">${_bkoEsc(r.observacao)||'—'}</td>
           <td style="padding:6px 10px;white-space:nowrap">${r.registradoPor}</td>
           <td style="padding:6px 10px;white-space:nowrap;color:var(--text3)">${_bkoUltimaAtualizacaoLabel(r.id)}</td>
           <td style="padding:6px 10px;white-space:nowrap;color:var(--text3)">${r.normalizadoEm?fmtDT(r.normalizadoEm):'—'}</td>
@@ -26952,9 +27059,7 @@ function _bkoRenderTabelaHistorico() {
         </tr>`;
       }).join('')}</tbody>
     </table></div>`;
-  }
-  if (btnMais) btnMais.style.display = !_bkoHistFimAlcancado ? 'inline-block' : 'none';
-  _bkoCarregarUltimasAtualizacoesParaTabela(filtrados);
+  _bkoCarregarUltimasAtualizacoesParaTabela(pagina);
 }
 
 
@@ -27060,7 +27165,8 @@ function bkoAbrirLinhaDoTempo(registroId) {
   document.getElementById('bkotl-registro-id').value = registroId;
   document.getElementById('bkotl-resumo').innerHTML = `
     <div><strong>${r.posto}</strong> — ${r.areaNome} / ${r.procedimentoNome}</div>
-    <div style="margin-top:4px">${_bkoBadgeCriticidade(r.criticidade||'baixa')} ${_bkoBadgeStatus(r.statusAcompanhamento||'aberto')}</div>
+    <div style="margin-top:4px">${_bkoBadgeSituacao(bkoSituacao(r))} ${_bkoBadgeStatus(r.statusAcompanhamento||'aberto')}${r.criticidade && r.criticidade !== 'baixa' ? ' ' + _bkoBadgeCriticidade(r.criticidade) : ''}</div>
+    ${(r.pontoFornecimento||r.numeroCaso) ? `<div style="margin-top:6px;color:var(--text2)">${r.pontoFornecimento ? 'PF: <strong>'+_bkoEsc(r.pontoFornecimento)+'</strong>' : ''}${r.pontoFornecimento && r.numeroCaso ? ' · ' : ''}${r.numeroCaso ? 'Caso: <strong>'+_bkoEsc(r.numeroCaso)+'</strong>' : ''}</div>` : ''}
     <div style="margin-top:6px;color:var(--text3)">${r.observacao||'—'}</div>`;
   const podeNormalizar = (r.statusAcompanhamento||'aberto') !== 'normalizado';
   document.getElementById('bkotl-btn-normalizar').style.display = podeNormalizar ? 'inline-block' : 'none';
@@ -27133,7 +27239,7 @@ async function bkoSalvarAtualizacao() {
       criadoEm: new Date().toISOString(), ativo: true
     });
     const updateDoc = {};
-    if (novoStatusSel) updateDoc.statusAcompanhamento = novoStatusSel;
+    if (novoStatusSel) { updateDoc.statusAcompanhamento = novoStatusSel; updateDoc.situacao = novoStatusSel === 'normalizado' ? 'finalizado' : 'pendente'; }
     if (novoStatusSel === 'normalizado') {
       updateDoc.normalizadoEm = new Date().toISOString();
       updateDoc.normalizadoPor = currentUser.name;
@@ -27150,7 +27256,7 @@ async function bkoSalvarAtualizacao() {
     closeModal('modal-bko-atualizacao');
     toast(novoStatusSel === 'normalizado' ? '✅ Caso normalizado' : '✅ Atualização registrada', 'ok');
     if (document.getElementById('modal-bko-timeline').classList.contains('open')) { _bkoRenderLinhaDoTempo(registroId); bkoAbrirLinhaDoTempo(registroId); }
-    if (_bkoTabAtiva === 'historico') bkoRecarregarHistoricoAtual();
+    if (_bkoTabAtiva === 'historico') _bkoRenderTabelaHistorico();
     if (_bkoTabAtiva === 'painel' && typeof bkoPainelAtualizarTudo === 'function') bkoPainelAtualizarTudo();
   } catch(e) { console.error(e); toast('Erro ao salvar atualização: ' + e.message, 'err'); }
 }
@@ -27162,7 +27268,7 @@ async function bkoReabrirCaso(registroId) {
   if (!motivo || !motivo.trim()) return;
   try {
     const operacaoId = await getOperacaoId();
-    const patch = { statusAcompanhamento: 'em_acompanhamento', normalizadoEm: null, normalizadoPor: null, normalizadoPorEmail: null };
+    const patch = { statusAcompanhamento: 'em_acompanhamento', situacao: 'pendente', normalizadoEm: null, normalizadoPor: null, normalizadoPorEmail: null };
     await db.collection('controleBackoffice').doc(registroId).update(patch);
     _bkoAplicarPatchEmTodosCaches(registroId, patch);
     const refAt = db.collection('controleBackofficeAtualizacoes').doc();
@@ -27846,7 +27952,8 @@ function bkoPainelExportarExcelDetalhamento() {
   const rows = dados.map(r => ({
     Data: r.data, Competencia: r.mesRef, Posto: r.posto, Supervisor: allPostos.find(p=>p.nome===r.posto)?.supervisor||'—',
     Area: r.areaNome, Procedimento: r.procedimentoNome, Observacao: r.observacao||'', RegistradoPor: r.registradoPor,
-    DataHoraRegistro: fmtDT(r.criadoEm), Origem: r.editadoEm?'Editado':'Original', Criticidade: r.criticidade||'baixa', Status: r.statusAcompanhamento||'aberto'
+    DataHoraRegistro: fmtDT(r.criadoEm), Origem: r.editadoEm?'Editado':'Original', Criticidade: r.criticidade||'baixa', Status: r.statusAcompanhamento||'aberto',
+    Situacao: ({finalizado:'Finalizado', pendente:'Pendente'})[bkoSituacao(r)] || 'Sem situação', PontoFornecimento: String(r.pontoFornecimento||''), NumeroCaso: String(r.numeroCaso||'')
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
