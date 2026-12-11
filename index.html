@@ -26970,6 +26970,7 @@ function _bkoHistFiltrarLista(opt) {
   const areaId = g('bko-hist-fil-area'), procId = g('bko-hist-fil-procedimento'), statusFil = g('bko-hist-fil-status');
   const bn = normalizarBusca(_bkoHistBusca), bnAlnum = bn.replace(/[^a-z0-9]/g, '');
   const ignorarSit = opt && opt.ignorarSituacao;
+  const ignorarBusca = opt && opt.ignorarBusca;
   return _bkoHistPagina.filter(r => {
     if (mes && r.mesRef !== mes) return false;
     if (de && (r.data||'') < de) return false;
@@ -26979,7 +26980,7 @@ function _bkoHistFiltrarLista(opt) {
     if (procId && r.procedimentoId !== procId) return false;
     if (statusFil && (r.statusAcompanhamento||'aberto') !== statusFil) return false;
     if (!ignorarSit && _bkoHistSit) { const sit = bkoSituacao(r); if (_bkoHistSit === 'sem' ? !!sit : sit !== _bkoHistSit) return false; }
-    if (bn) {
+    if (bn && !ignorarBusca) {
       const pf = String(r.pontoFornecimento||''), caso = String(r.numeroCaso||'');
       const num = (v) => normalizarBusca(v).replace(/[^a-z0-9]/g, '');
       const hit = normalizarBusca(pf).includes(bn) || normalizarBusca(caso).includes(bn) || (bnAlnum && (num(pf).includes(bnAlnum) || num(caso).includes(bnAlnum))) ||
@@ -26993,14 +26994,17 @@ function _bkoHistFiltrarLista(opt) {
 
 function _bkoHistRenderIndicadores() {
   const el = document.getElementById('bko-hist-indicadores'); if (!el) return;
-  const todos = _bkoHistPagina; let pend = 0, fin = 0, sem = 0;
+  // Indicadores seguem período e filtros de contexto (mês, datas, posto, área, procedimento, status), mas não a situação nem a pesquisa. Sem novas leituras.
+  const todos = _bkoHistFiltrarLista({ ignorarSituacao: true, ignorarBusca: true }); let pend = 0, fin = 0, sem = 0;
+  const gv = id => document.getElementById(id)?.value || '';
+  const contexto = !!(gv('bko-hist-fil-mes') || gv('bko-hist-fil-de') || gv('bko-hist-fil-ate') || gv('bko-hist-fil-posto') || gv('bko-hist-fil-area') || gv('bko-hist-fil-procedimento') || gv('bko-hist-fil-status'));
   todos.forEach(r => { const s = bkoSituacao(r); if (s === 'pendente') pend++; else if (s === 'finalizado') fin++; else sem++; });
   const tile = (rot, val, cor, extra, destaque, clique) => `<div ${clique?`onclick="bkoHistSetSituacao('${clique}')" style="cursor:pointer;`:'style="'}flex:1;min-width:130px;background:var(--surface);border:1px solid ${destaque?cor+'66':'var(--border)'};${destaque?`border-left:3px solid ${cor};`:''}border-radius:10px;padding:9px 14px"><div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;font-weight:600">${rot}</div><div style="font-size:22px;font-weight:700;font-family:'IBM Plex Mono',monospace;color:${cor};line-height:1.25">${val}</div>${extra||''}</div>`;
   el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:stretch">
-      ${tile('Total de registros', todos.length, 'var(--text)', sem ? `<div style="font-size:11px;color:var(--text3)">${sem} sem situação</div>` : '', false, '')}
+      ${tile(contexto ? 'Total (filtrado)' : 'Total de registros', todos.length, 'var(--text)', sem ? `<div style="font-size:11px;color:var(--text3)">${sem} sem situação</div>` : '', false, '')}
       ${tile('Pendentes', pend, 'var(--yellow)', '<div style="font-size:11px;color:var(--text3)">aguardando resolução</div>', pend>0, 'pendente')}
       ${tile('Finalizados', fin, 'var(--green)', '', false, 'finalizado')}
-    </div>${sem ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">⚠ ${sem} registro(s) antigo(s) sem situação definida — não entram em Pendentes nem Finalizados. <a href="javascript:void 0" onclick="bkoHistSetSituacao('sem')" style="color:var(--yellow)">Ver para revisar</a></div>` : ''}`;
+    </div>${sem ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">⚠ ${sem} registro(s) antigo(s) sem situação definida ${contexto ? 'no período/filtros selecionados' : 'no total'} — contam no Total, mas não entram em Pendentes nem Finalizados. <a href="javascript:void 0" onclick="bkoHistSetSituacao('sem')" style="color:var(--yellow)">Ver para revisar</a></div>` : ''}`;
 }
 
 function bkoHistIrPagina(n) { _bkoHistPag = n; _bkoRenderTabelaHistorico(); }
