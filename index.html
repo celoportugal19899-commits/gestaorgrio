@@ -17874,9 +17874,10 @@ function aeCsatPorPosto(docs, mapaSup, tmaFn){
   return out;
 }
 
-function aeCsatMontarDoc(){
-  const meses = [...csatMesesSelecionados].map(aeMesRef).sort();
-  const posto = _csatFiltroPosto || '', sup = aeCsatSup;
+function aeCsatMontarDoc(ov){
+  ov = ov || null;   // ov = {meses, posto, sup}: uso fora da tela (Apresentações & PDCA), mesmos cálculos
+  const meses = [...(ov ? ov.meses : csatMesesSelecionados)].map(aeMesRef).sort();
+  const posto = ov ? (ov.posto||'') : (_csatFiltroPosto || ''), sup = ov ? (ov.sup||'') : aeCsatSup;
   const supNome = sup ? CSAT_SUPERVISORES[sup].nome : 'Todos';
   const doc = { modulo:'CSAT', titulo:'Análise Executiva — Pesquisa CSAT', arquivoBase:'Analise_Executiva_CSAT',
     filtros:[['Período', aeMesesTxt(meses)], ['Supervisor', supNome], ['Posto', posto ? aeCanon(posto) : 'Todos os postos']],
@@ -18085,8 +18086,8 @@ function aePosAgg(docs){
 function aePosMesesDisponiveis(){
   return [...new Set(posAllResultados.map(d=>aeMesRef(d.mesRef)).filter(Boolean))].sort();
 }
-function aePosMontarDoc(){
-  const est = aePosEst, meses = [...est.meses].sort();
+function aePosMontarDoc(ov){
+  const est = ov ? { meses:ov.meses, posto:ov.posto||'', sup:ov.sup||'' } : aePosEst, meses = [...est.meses].sort();
   const posto = est.posto, sup = est.sup;
   const supNome = sup ? CSAT_SUPERVISORES[sup].nome : 'Todos';
   const doc = { modulo:'POS', titulo:'Análise Executiva — Máquinas de Cartão POS', arquivoBase:'Analise_Executiva_POS',
@@ -18111,7 +18112,9 @@ function aePosMontarDoc(){
   // comparativo: só entre períodos FECHADOS (a base POS é mensal; não há dados diários para comparar "mesmos dias" de um mês aberto)
   const hoje = window.__aeHoje ? new Date(window.__aeHoje) : new Date();
   const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
-  const fechados = mesesCom.filter(m => m < mesAtual), abertos = mesesCom.filter(m => m >= mesAtual);
+  // no PDCA o status da competência (parcial/fechado) vem da própria apresentação; na tela vale o calendário
+  const stOv = ov && ov.status;
+  const fechados = mesesCom.filter(m => stOv==='parcial' ? false : stOv==='fechado' ? true : m < mesAtual), abertos = mesesCom.filter(m => !fechados.includes(m));
   let agCur = null, agAnt = null, antC = [];
   if (fechados.length){
     agCur = abertos.length ? aePosAgg(aePosDocsFiltrados(fechados, posto, sup)) : ag;
@@ -18618,6 +18621,137 @@ function aePrincipalServico(rows, max){
   const nome = x => `${x.m}`;
   const txt = emp.length===1 ? `${nome(emp[0])} (${topN})` : `${emp.slice(0,max).map(nome).join(' / ')}${emp.length>max?` e +${emp.length-max}`:''} (${topN} cada — empate)`;
   return { txt, aviso, s:emp };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Apresentações & PDCA × Análises Executivas (CSAT e POS)
+// Sem interface nova: quando o grupo CSAT/POS já está selecionado no PDCA, os slides
+// da Análise Executiva entram logo depois dos slides atuais do módulo (até 2 por módulo).
+// Reaproveita aeCsatMontarDoc / aePosMontarDoc (mesmos cálculos, filtros e textos do painel).
+// Os slides são nativos do PowerPoint (texto, tabelas e gráficos editáveis).
+// ═══════════════════════════════════════════════════════════════════════════
+function aePdcaDoc(mod, d){
+  const salvo = {}; Object.keys(aeOrd).forEach(k => { salvo[k] = aeOrd[k]; delete aeOrd[k]; });   // ordenação da tela não interfere
+  try {
+    const ov = { meses:[d.comp], posto:'', sup:'', status: (d.mod && d.mod[mod] && d.mod[mod].status) || '' };
+    const doc = mod==='csat' ? aeCsatMontarDoc(ov) : aePosMontarDoc(ov);
+    const sel = (d.sel && d.sel[mod] && d.sel[mod].length) ? d.sel[mod] : (d.meses || []);
+    if (!doc.vazio && sel.length > 1){   // gráfico de evolução: os mesmos meses configurados no PDCA
+      const dg = mod==='csat' ? aeCsatMontarDoc({ ...ov, meses:sel }) : aePosMontarDoc({ ...ov, meses:sel });
+      if (!dg.vazio && dg.graficos.length) doc.graficos = [dg.graficos[0]];
+    }
+    return doc;
+  } finally { Object.keys(salvo).forEach(k => { aeOrd[k] = salvo[k]; }); }
+}
+
+// Prepara (somente leitura, com cache) os dados que as análises usam e anexa os documentos ao snapshot.
+async function pdcaAeAnexar(snap){
+  snap.aeDocs = {};
+  const d = snap && snap.dados; if (!d || !d.grupos) return snap;
+  try {
+    if (d.grupos.csat && d.csat){
+      try { await initCsatMesFiltro(); } catch(e){ console.warn('[PDCA×AE] CSAT', e); }
+      try { await initCsatDetalhe(); } catch(e){ console.warn('[PDCA×AE] detalhe CSAT', e); }
+    }
+    if (d.grupos.pos && d.pos && !posAllResultados.length){ try { await initPOS(); } catch(e){ console.warn('[PDCA×AE] POS', e); } }
+    if (!indicadoresCarregados && ((d.grupos.csat && d.csat) || (d.grupos.pos && d.pos))){ try { await carregarTodosIndicadores(); } catch(e){ console.warn('[PDCA×AE] Indicadores', e); } }
+    if (d.grupos.csat && d.csat) snap.aeDocs.csat = aePdcaDoc('csat', d);
+    if (d.grupos.pos && d.pos) snap.aeDocs.pos = aePdcaDoc('pos', d);
+  } catch(e){ console.error('[PDCA×AE]', e); snap.aeDocs = {}; try { toast('Análises Executivas não incluídas no PowerPoint: '+(e && e.message || e), 'err'); } catch(_){} }
+  return snap;
+}
+
+const aeHex = c => String(c||'').replace('#','').toUpperCase();
+function aePdcaTabela(x, s, bloco, px, py, pw, o){
+  o = o || {};
+  const { pres, C, HDR, CEL, zebra } = x;
+  const cols = o.colunas || bloco.colunas.map((c,j) => j), linhas = (o.linhas || bloco.linhas).slice(0, o.max || 99);
+  const fs = o.fs || 9, rh = o.rh || 0.27;
+  let yy = py;
+  if (o.titulo !== false){ s.addText(o.titulo || bloco.titulo, { x:px, y:yy, w:pw, h:0.28, fontFace:PDCA_FONT, fontSize:11, bold:true, color:C.navy, valign:'middle', fit:'shrink' }); yy += 0.3; }
+  if (!linhas.length){ s.addText(bloco.vazio || 'Sem dados.', { x:px, y:yy, w:pw, h:0.3, fontFace:PDCA_FONT, fontSize:10, italic:true, color:C.muted }); return yy + 0.35; }
+  const peso = cols.map(j => { let m = String(bloco.colunas[j].rot).length * 1.0; linhas.forEach(l => { m = Math.max(m, Math.min(String(aeT(l[j])).length, 42)); }); return Math.max(6, Math.min(m, 34)); });
+  const tot = peso.reduce((a,b)=>a+b,0), colW = o.colW || peso.map(p => pw * p / tot);
+  const rows = [cols.map(j => HDR((o.hdr && o.hdr[j]) || bloco.colunas[j].rot, fs))];
+  linhas.forEach((l,i) => rows.push(cols.map(j => { const c = l[j], t = aeT(c); const cor = (c && typeof c==='object' && c.c) ? aeHex(c.c) : undefined;
+    return CEL(o.txt ? o.txt(j, t) : t, { al: bloco.colunas[j].al==='r' ? 'right' : 'left', fs, fill: zebra(i), cor, b: !!cor }); })));
+  s.addTable(rows, { x:px, y:yy, w:pw, colW, rowH:[0.3].concat(linhas.map(() => rh)), margin:[1,4,1,4], border:{ type:'solid', color:C.line, pt:0.5 }, valign:'middle' });
+  return yy + 0.3 + rh * linhas.length + 0.08;
+}
+function aePdcaCaixa(x, s, titulo, itens, px, py, pw, ph, cor){
+  const { pres, C } = x;
+  s.addShape(pres.shapes.RECTANGLE, { x:px, y:py, w:pw, h:ph, fill:{ color:C.bg }, line:{ color:C.line, width:0.75 } });
+  s.addShape(pres.shapes.RECTANGLE, { x:px, y:py, w:0.07, h:ph, fill:{ color:cor }, line:{ color:cor } });
+  s.addText(titulo, { x:px+0.18, y:py+0.05, w:pw-0.3, h:0.3, fontFace:PDCA_FONT, fontSize:11, bold:true, color:C.navy, valign:'middle' });
+  if (!itens.length){ s.addText('Sem conteúdo para este recorte.', { x:px+0.18, y:py+0.4, w:pw-0.3, h:0.3, fontFace:PDCA_FONT, fontSize:10, italic:true, color:C.muted }); return; }
+  const iw = pw - 0.4, ah = ph - 0.45, fit = pdcaFit(itens.map(i => i.txt), iw, ah, 11.5, 8);
+  const runs = []; itens.forEach((it,i) => {
+    runs.push({ text:`${i+1}. `, options:{ bold:true, color:cor, fontSize:fit.fs, fontFace:PDCA_FONT } });
+    runs.push({ text:it.txt, options:{ color:C.text, fontSize:fit.fs, fontFace:PDCA_FONT, breakLine:true } });
+    if (i < itens.length-1) runs.push({ text:' ', options:{ fontSize:3, breakLine:true } }); });
+  s.addText(runs, { x:px+0.18, y:py+0.4, w:iw, h:ah, valign:'top', margin:0, paraSpaceAfter:2 });
+}
+function aePdcaKpis(x, s, doc, y0){
+  const k = doc.kpis.slice(0, 8), w = 2.95, g = (12.33 - 4*w) / 3;
+  k.forEach((c,i) => { const col = i % 4, lin = Math.floor(i/4);
+    x.kpi(s, 0.5 + col*(w+g), y0 + lin*1.05, w, 0.95, c.rot.toUpperCase(), aeT(c.c), (c.sub||'').length > 110 ? c.sub.slice(0,107)+'…' : (c.sub||''), c.indisp ? x.C.muted : aeHex(c.cor || AE_COR.navy)); });
+  return y0 + Math.ceil(k.length/4) * 1.05;
+}
+function aePdcaGrafico(x, s, g, px, py, pw, ph){
+  if (!g) return;
+  const labels = g.labels.map((l,i) => g.series[0].vals[i]==null ? `${l} (sem registro)` : l), vals = g.series[0].vals;
+  const meta = g.meta ? ` · ${g.meta.rot}` : '';
+  const cores = vals.map((v,i) => g.destaque && g.destaque[i] ? x.C.red : x.C.navy2);
+  const fmt = g.fmt==='brl' ? '"R$" #,##0' : g.fmt==='2d' ? '0.00' : '#,##0';
+  x.grafico(s, 'bar', labels, [{ name:g.series[0].nome, values:vals }], px, py, pw, ph, { titulo:g.titulo + meta + (g.fmt==='brl' ? ' (R$)' : ''), fmt: g.fmt==='brl' ? '#,##0' : fmt, axisFmt:fmt, min:g.ymin != null ? g.ymin : 0, max:g.ymax != null ? g.ymax : undefined, cores, catSize:9 });
+}
+const aeBloco = (doc, id) => doc.blocos.find(b => b.id === id);
+const aeItens = b => (b && b.itens) || [];
+
+function aePdcaAddSlides(x, doc, mod){
+  const nome = mod==='csat' ? 'CSAT' : 'POS', { C } = x;
+  if (!doc || doc.vazio){ const s = x.slide(`${nome} — Análise Executiva`, doc && doc.sub || ''); s.addText((doc && doc.vazio) || 'Sem dados para a Análise Executiva.', { x:0.5, y:1.8, w:12.33, h:0.6, fontFace:PDCA_FONT, fontSize:14, color:C.muted }); return; }
+  // ── Slide 1: indicadores + evolução + destaque ──
+  { const s = x.slide(`${nome} — Análise Executiva`, doc.sub);
+    const y1 = aePdcaKpis(x, s, doc, 1.6) + 0.12, h1 = 6.95 - y1;
+    aePdcaGrafico(x, s, doc.graficos[0], 0.5, y1, 6.1, h1);
+    if (mod==='csat'){
+      let yy = y1;
+      const sv = aeBloco(doc, 'servicos'), cr = aeBloco(doc, 'cordres');
+      if (sv && sv.tipo==='tabela'){ yy = aePdcaTabela(x, s, sv, 6.75, yy, 6.08, { titulo:'Top 3 serviços ofensores — avaliações negativas (CSAT 1 a 4)', fs:9.5, rh:0.24 });
+        const nota = (sv.aviso||'').match(/\+\d+ serviço\(s\) empatado[^.]*\./); if (nota){ s.addText(nota[0], { x:6.75, y:yy-0.06, w:6.08, h:0.24, fontFace:PDCA_FONT, fontSize:8, italic:true, color:C.muted, fit:'shrink' }); yy += 0.2; } }
+      else if (sv && sv.txt){ s.addText([{ text:'Top 3 serviços ofensores\n', options:{ bold:true, color:C.navy, fontSize:11, breakLine:true } }, { text:sv.txt, options:{ color:C.muted, fontSize:9 } }], { x:6.75, y:yy, w:6.08, h:1.15, fontFace:PDCA_FONT, valign:'top', fit:'shrink' }); yy += 1.2; }
+      if (cr && cr.tipo==='tabela' && cr.linhas.length){ const rh = Math.min(0.27, (6.95 - yy - 0.68) / cr.linhas.length); if (rh >= 0.19) aePdcaTabela(x, s, cr, 6.75, yy, 6.08, { fs:rh < 0.25 ? 8 : 9, rh }); }
+    } else {
+      let yy = y1; const mu = aeBloco(doc, 'menoruso'), sm = aeBloco(doc, 'semmov');
+      if (mu) yy = aePdcaTabela(x, s, mu, 6.75, yy, 6.08, { fs:9, max:5, rh:0.25 });
+      if (sm){ const n = sm.linhas.length; if (n) { const max = Math.max(1, Math.min(n, Math.floor((6.95 - yy - 0.65) / 0.25)));
+          yy = aePdcaTabela(x, s, sm, 6.75, yy + 0.02, 6.08, { fs:9, max, rh:0.25, colunas:[0,1], titulo:`Postos sem movimento registrado (${n})` });
+          if (n > max) s.addText(`+${n-max} posto(s) — lista completa no painel/Excel da Análise Executiva`, { x:6.75, y:yy-0.05, w:6.08, h:0.25, fontFace:PDCA_FONT, fontSize:8.5, italic:true, color:C.muted }); }
+        else s.addText('Todos os postos esperados tiveram movimento registrado no período.', { x:6.75, y:yy+0.02, w:6.08, h:0.3, fontFace:PDCA_FONT, fontSize:10, color:C.green, bold:true }); }
+    }
+  }
+  // ── Slide 2: detalhamento + diagnóstico + direcionamentos ──
+  { const s = x.slide(`${nome} — Análise Executiva: detalhamento e direcionamentos`, doc.sub);
+    const diag = aeItens(aeBloco(doc, 'diag')).map(i => ({ txt:i.txt })), dir = aeItens(aeBloco(doc, 'dir')).map(i => ({ txt:i.txt }));
+    if (mod==='csat'){
+      let yy = 1.6; const su = aeBloco(doc, 'sup'), po = aeBloco(doc, 'postos');
+      if (su) yy = aePdcaTabela(x, s, su, 0.5, yy, 7.4, { fs:8.5, rh:0.26, colunas:[0,1,2,3,4,5,6] });
+      if (po){ const cols = po.colunas.map((c,j)=>j).filter(j => po.colunas[j].rot !== 'Observação');
+        const max = Math.max(1, Math.min(po.linhas.length, Math.floor((6.95 - yy - 0.75) / 0.26)));
+        const yEnd = aePdcaTabela(x, s, po, 0.5, yy + 0.05, 7.4, { fs:8, rh:0.26, colunas:cols, max, titulo:'Postos que merecem atenção (abaixo da meta, menor nota primeiro)' });
+        if (po.linhas.length > max) s.addText(`Exibindo ${max} de ${po.linhas.length} postos — lista completa no painel/Excel da Análise Executiva.`, { x:0.5, y:yEnd-0.04, w:7.4, h:0.25, fontFace:PDCA_FONT, fontSize:8.5, italic:true, color:C.muted }); }
+    } else {
+      const rk = aeBloco(doc, 'ranking');
+      if (rk){ const cols = [0,1,2,3,4], cw = [0.32, 1.3, 0.6, 0.8, 0.63], primNome = (j,t) => j===2 ? String(t).split(' ')[0] : t, n = rk.linhas.length, metade = Math.ceil(n/2), rh = Math.min(0.26, 4.95 / (metade + 1)), fs = rh < 0.22 ? 7.5 : 8.5;
+        s.addText('Ranking de postos por valor negociado (todos os postos do recorte)', { x:0.5, y:1.58, w:7.4, h:0.28, fontFace:PDCA_FONT, fontSize:11, bold:true, color:C.navy, valign:'middle' });
+        aePdcaTabela(x, s, rk, 0.5, 1.88, 3.65, { titulo:false, fs, rh, colunas:cols, colW:cw, hdr:{2:'Sup.',4:'Trans.'}, txt:primNome, linhas:rk.linhas.slice(0, metade) });
+        if (n > metade) aePdcaTabela(x, s, rk, 4.25, 1.88, 3.65, { titulo:false, fs, rh, colunas:cols, colW:cw, hdr:{2:'Sup.',4:'Trans.'}, txt:primNome, linhas:rk.linhas.slice(metade) });
+        s.addText('"Sem registro" = não há lançamento importado (não é R$ 0). Ordenação padrão por valor; ordenação interativa e Trans./100 senhas por posto no painel/Excel.', { x:0.5, y:6.62, w:7.4, h:0.35, fontFace:PDCA_FONT, fontSize:8.5, italic:true, color:C.muted, fit:'shrink' }); }
+    }
+    aePdcaCaixa(x, s, 'Diagnóstico executivo', diag, 8.1, 1.6, 4.73, 3.0, C.gold);
+    aePdcaCaixa(x, s, 'Direcionamentos operacionais', dir, 8.1, 4.7, 4.73, 2.25, C.navy2);
+  }
 }
 
 // ══════════════════════════════════════════════════════
@@ -33559,6 +33693,8 @@ function pdcaConstruirPptx(snap) {
       caixaAnalises(s, pegar('csat', ['postos', 'supervisor']), 6.25, sp.length ? 4.15 : 1.65, 6.58, sp.length ? 2.75 : 5.2, null); }
   }
 
+  if (snap.aeDocs && snap.aeDocs.csat && d.grupos.csat && d.csat) aePdcaAddSlides({ pres, slide, kpi, grafico, HDR, CEL, zebra, C }, snap.aeDocs.csat, 'csat');
+
   // ═════ POS ═════
   curMod = 'pos';
   if (d.grupos.pos && d.pos) {
@@ -33573,6 +33709,8 @@ function pdcaConstruirPptx(snap) {
       grafico(s, 'bar', top.map(x => F.nomePosto(x.posto)), [{ name: 'Atingimento (%)', values: top.map(x => x.ref) }], 0.5, 1.6, 7.4, 5.3, { titulo: 'Atingimento (%) — verde ≥ 100%', dir: 'bar', fmt: '0"%"', axisFmt: '0"%"', catSize: 9, lblSize: 9, cores: cores(top.map(x => x.ref), 100) });
       caixaAnalises(s, pegar('pos', ['ranking']), 8.1, 1.65, 4.73, 5.2, 'Análise'); }
   }
+
+  if (snap.aeDocs && snap.aeDocs.pos && d.grupos.pos && d.pos) aePdcaAddSlides({ pres, slide, kpi, grafico, HDR, CEL, zebra, C }, snap.aeDocs.pos, 'pos');
 
   // ═════ LIGAÇÃO NOVA ═════
   curMod = 'ln';
@@ -33897,7 +34035,7 @@ async function pdcaGerarPowerPoint() {
   const S = PDCA_ST; if (!S.dados) { toast('Monte a prévia antes de gerar o PowerPoint.', 'err'); return; }
   if (typeof PptxGenJS === 'undefined') { toast('Biblioteca de exportação não carregada. Verifique sua conexão.', 'err'); return; }
   S.ocupado = 'Gerando o PowerPoint…'; pdcaRender();
-  try { const blob = await pdcaPptxBlob(pdcaSnapshot(false)); pdcaBaixarBlob(blob, pdcaNomeArquivo()); toast('PowerPoint gerado (prévia, sem registro no histórico).', 'ok'); }
+  try { const blob = await pdcaPptxBlob(await pdcaAeAnexar(pdcaSnapshot(false))); pdcaBaixarBlob(blob, pdcaNomeArquivo()); toast('PowerPoint gerado (prévia, sem registro no histórico).', 'ok'); }
   catch (e) { console.error('[PDCA] pptx:', e); toast('Erro ao gerar o PowerPoint: ' + ((e && e.message) || ''), 'err'); }
   S.ocupado = ''; pdcaRender();
 }
@@ -33931,7 +34069,7 @@ async function pdcaFinalizar() {
   S.ocupado = 'Finalizando…'; pdcaRender();
   try {
     const ref = db.collection('pdca_apresentacoes').doc(), id = ref.id;
-    const snap = pdcaSnapshot(true);
+    const snap = pdcaSnapshot(true); await pdcaAeAnexar(snap);
     const blob = await pdcaPptxBlob(snap), nome = pdcaNomeArquivo();
     let pptx = null;
     try {
@@ -33940,7 +34078,8 @@ async function pdcaFinalizar() {
       pptx = { path: arq.path, nome, tamanho: arq.tamanho, mimeType: file.type, criadoEm: arq.criadoEm };
     } catch (e) {
       console.error('[PDCA] upload R2:', e && e.message);
-      if (!confirm('Não consegui guardar o arquivo PowerPoint no armazenamento (' + ((e && e.message) || 'erro') + ').\n\nFinalizar mesmo assim? O registro guarda os dados completos e o PowerPoint poderá ser gerado novamente a partir dele.')) { S.ocupado = ''; pdcaRender(); return; }
+      if (!confirm('Não consegui guardar o arquivo PowerPoint no armazenamento (' + ((e && e.message) || 'erro') + ').\n\nFinalizar mesmo assim? O registro guarda os dados, mas o PowerPoint original NÃO ficará armazenado: o download do histórico irá regerá-lo sem as Análises Executivas de CSAT/POS. Se continuar, o arquivo original será baixado agora para você guardá-lo.')) { S.ocupado = ''; pdcaRender(); return; }
+      try { pdcaBaixarBlob(blob, nome); } catch (_) {}
     }
     const versao = (S.historico || []).filter(h => h.competencia === S.comp && h.tipo === S.dados.tipo).length + 1;
     const agora = new Date().toISOString();
@@ -34003,6 +34142,7 @@ async function pdcaAcaoAnteriorStatus(id, novo) {
 async function pdcaBaixarHistorico(id) {
   const h = (PDCA_ST.historico || []).find(x => x.id === id); if (!h) return;
   if (h.pptx && h.pptx.path) { await downloadArquivoR2(h.pptx.path, h.pptx.nome || 'Apresentacao_PDCA.pptx'); return; }
+  toast('Este registro não tem o PowerPoint original armazenado. O arquivo será regerado a partir dos dados salvos e não inclui as Análises Executivas de CSAT/POS; pode diferir do que foi apresentado.', 'err');
   try { // sem arquivo guardado: regera a partir do registro (dados congelados do momento da finalização)
     const blob = await pdcaPptxBlob({ dados: { ...h.indicadores, suficiencia: null }, rascunho: false, analises: (h.analises || []).map((a, i) => ({ ...a, id: 'h' + i, incluir: true })), acoes: (h.acoes || []).map(a => ({ ...a, aprovada: true })), acoesAnteriores: h.acoesAnteriores || [], meta: { dataReuniao: h.dataReuniao, responsavel: h.responsavel } });
     pdcaBaixarBlob(blob, 'Apresentacao_PDCA_' + h.competencia + '_' + h.tipo + '.pptx');
