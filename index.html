@@ -1549,6 +1549,7 @@ const PosCanalLabels = {
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <div style="display:flex;gap:4px;background:var(--surface2);border-radius:8px;padding:3px;border:1px solid var(--border)">
             <button class="ind-tab-btn active" id="csatTab-painel" onclick="switchCsatTab('painel')">📊 Painel</button>
+            <button class="ind-tab-btn" id="csatTab-exec" onclick="switchCsatTab('exec')">🧭 Análise Executiva</button>
             <button class="ind-tab-btn" id="csatTab-supervisor" onclick="switchCsatTab('supervisor')">👤 Por Supervisor</button>
             <button class="ind-tab-btn" id="csatTab-importar" onclick="switchCsatTab('importar')">📥 Importar</button>
             <button class="ind-tab-btn" id="csatTab-acoes" onclick="switchCsatTab('acoes')">📋 Planos de Ação</button>
@@ -1574,6 +1575,20 @@ const PosCanalLabels = {
           <button class="btn btn-sm btn-secondary" onclick="exportarCsatPainelPptx(this)">📊 Exportar Apresentação</button>
         </div>
         <div id="csat-painel-content"></div>
+      </div>
+
+      <!-- aba análise executiva -->
+      <div id="csatTabContent-exec" style="display:none">
+        <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;justify-content:flex-end;flex-wrap:wrap">
+          <select class="form-select" id="csat-exec-sup" style="width:190px;font-size:12px" onchange="aeCsatSelecionarSup(this.value)">
+            <option value="">Supervisor: Todos</option>
+            <option value="leonardo">Leonardo Costa</option>
+            <option value="victor">Victor Simões</option>
+          </select>
+          <button class="btn btn-sm btn-secondary" id="csat-exec-png" onclick="aeExportar('csat','png',this)">🖼️ PNG</button>
+          <button class="btn btn-sm btn-secondary" id="csat-exec-xlsx" onclick="aeExportar('csat','xlsx',this)">📗 Excel</button>
+        </div>
+        <div id="csat-exec-content"></div>
       </div>
 
       <!-- aba supervisor -->
@@ -1692,6 +1707,7 @@ const PosCanalLabels = {
             <button class="ind-tab-btn" id="pos-btn-campanha" onclick="switchPosTab('campanha')">🏆 Campanha</button>
             <button class="ind-tab-btn" id="pos-btn-evolucao" onclick="switchPosTab('evolucao')">📈 Evolução</button>
             <button class="ind-tab-btn" id="pos-btn-canal" onclick="switchPosTab('canal')">💳 Canal</button>
+            <button class="ind-tab-btn" id="pos-btn-exec" onclick="switchPosTab('exec')">🧭 Análise Executiva</button>
           </div>
           <button class="btn btn-secondary" style="font-size:12px" onclick="verHistoricoPOS()">📅 Histórico</button>
           <button class="btn btn-primary" style="font-size:12px" onclick="abrirModalImportPOS()">📥 Importar</button>
@@ -1722,6 +1738,10 @@ const PosCanalLabels = {
         <div id="pos-evolucao-wrap"></div>
       </div>
       <div id="pos-tab-canal"    style="display:none"><div id="pos-canal-wrap"></div></div>
+      <div id="pos-tab-exec" style="display:none">
+        <div id="pos-exec-filtros" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:14px"></div>
+        <div id="pos-exec-content"></div>
+      </div>
       <div style="margin-top:14px;font-size:12px;color:var(--text3)"><strong style="color:var(--text2)">Último import:</strong> <span id="pos-import-log">Nenhum import realizado nesta sessão.</span></div>
     </div>
 
@@ -16814,7 +16834,7 @@ function csatLimparMeses(){ csatMesesSelecionados=[]; renderCsatMesBtns(); rende
 
 function switchCsatTab(tab) {
   csatTabAtiva = tab;
-  ['painel','supervisor','importar','acoes'].forEach(t => {
+  ['painel','exec','supervisor','importar','acoes'].forEach(t => {
     document.getElementById('csatTab-'+t)?.classList.toggle('active', t===tab);
     const c = document.getElementById('csatTabContent-'+t);
     if(c) c.style.display = t===tab ? '' : 'none';
@@ -16823,6 +16843,7 @@ function switchCsatTab(tab) {
   if(mw) mw.style.display = (tab==='importar' || tab==='acoes') ? 'none' : '';
   if(tab==='painel') renderCsatPainel();
   if(tab==='supervisor') renderCsatSupervisor();
+  if(tab==='exec') renderCsatExec();
   if(tab==='acoes') renderCsatAcoesTab();
 }
 function selectCsatSupervisor(k, el) {
@@ -16834,6 +16855,7 @@ function selectCsatSupervisor(k, el) {
 async function renderCSAT() {
   if(csatTabAtiva==='painel') renderCsatPainel();
   else if(csatTabAtiva==='supervisor') renderCsatSupervisor();
+  else if(csatTabAtiva==='exec') renderCsatExec();
 }
 function csatDestroyChart(ref) { try { if(ref) ref.destroy(); } catch(e){} return null; }
 
@@ -17646,21 +17668,30 @@ async function importarCSAT(input) {
 
   try {
     const buf = await file.arrayBuffer();
-    const wb  = XLSX.read(buf,{type:'array'});
+    const wb  = XLSX.read(buf,{type:'array',sheets:'Base'});
     if(!wb.SheetNames.includes('Base')){ if(logEl) logEl.textContent='❌ Sheet "Base" não encontrada.'; return; }
 
     const ws   = wb.Sheets['Base'];
     const rows = XLSX.utils.sheet_to_json(ws,{defval:''});
 
     const grupos = {}, comentariosGrupos = {};
+    const temEmp = rows.length>0 && ('EMPRESA' in rows[0]);
+    const temDet = rows.length>0 && CSAT_DET_COLS.every(c => c in rows[0]);
+    const detPorMes = new Map(), detOcorr = {}, stat = { outraEmp:0, detInvalidas:0, detForaRG:0 };
     rows.forEach(row=>{
       const lojaRaw=(row['LOJA2']||'').trim().toUpperCase();
       const loja=CSAT_NOME_MAP[lojaRaw]||CSAT_NOME_MAP[csatNorm(lojaRaw)]||(rgEhMambucaba(lojaRaw)?POSTO_MAMBUCABA:undefined);
       if(!loja) return;
+      const empN = csatNorm(String(row['EMPRESA']==null?'':row['EMPRESA'])), ehRG = /^RG(\s|$)/.test(empN);
+      if(temEmp && empN && empN!=='-' && !ehRG) stat.outraEmp++;   // consolidado: comportamento histórico preservado; o DETALHE só aceita RG
       const ano=row['ANO']?String(row['ANO']):'';
       const mes=row['MÊS']?String(row['MÊS']).padStart(2,'0'):'';
       if(!ano||!mes) return;
       const mesRef=`${ano}-${mes}`;
+      if(temDet){
+        if(temEmp && !ehRG) stat.detForaRG++;
+        else { const dr = csatDetRegistro(row, loja, mesRef, detOcorr); if(dr){ if(!detPorMes.has(mesRef)) detPorMes.set(mesRef, []); detPorMes.get(mesRef).push(dr.rec); } else stat.detInvalidas++; }
+      }
       const key=`${mesRef}|${loja}`;
       if(!grupos[key]) grupos[key]={mesRef,postoNome:loja,pesquisas:0,notaSum:0,promotores:0,neutros:0,detratores:0,notas5:0,cordSum:0,cordCount:0};
       const g=grupos[key];
@@ -17699,12 +17730,22 @@ async function importarCSAT(input) {
     });
     await batch2.commit();
 
+    // Detalhe individual (aditivo: nunca substitui o que já existe)
+    let detMsg = '';
+    if(!temDet) detMsg = ' · arquivo sem os campos detalhados (MOTIVO, CSAT, Cordialidade, Resolutividade): mantido apenas o consolidado';
+    else {
+      try {
+        const st = await csatDetGravar(detPorMes);
+        detMsg = ` · Detalhe: ${st.novas} pesquisa(s) nova(s) em ${st.meses} mês(es), ${st.duplicadas} já existente(s) ignorada(s)` + (st.conflitos?`, ${st.conflitos} com conteúdo divergente mantida(s) como estavam`:'') + (stat.detInvalidas?`, ${stat.detInvalidas} sem CSAT válido ignorada(s)`:'');
+      } catch(e){ console.error('csatDetGravar', e); detMsg = ` · ⚠️ Detalhe não gravado (${e.message}); consolidado salvo normalmente`; }
+    }
+    if(stat.outraEmp) detMsg += ` · ${stat.outraEmp} linha(s) de outra empresa em posto da RG: mantida(s) no consolidado como sempre e excluída(s) do detalhe`;
     // Salvar data de referência
     const dataFormatada = new Date(dataRef+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'});
     await db.collection('csat_config').doc('geral').set({ultimaAtualizacao:dataFormatada},{merge:true});
     csatUltimaAtualizacao = dataFormatada;
 
-    if(logEl) logEl.textContent=`✅ ${count} registros + comentários importados em ${new Date().toLocaleString('pt-BR')} — ${file.name}`;
+    if(logEl) logEl.textContent=`✅ ${count} registros + comentários importados em ${new Date().toLocaleString('pt-BR')} — ${file.name}${detMsg}`;
     input.value='';
     csatMesesSelecionados=[];
     _cacheInvalida('csat'); // importou: força releitura
@@ -17716,6 +17757,792 @@ async function importarCSAT(input) {
   }
 }
 // FIM MÓDULO CSAT
+
+// ═════════════════════════════════════════════════════════════════
+// ANÁLISE EXECUTIVA — CSAT e Máquinas de Cartão POS
+// Motor determinístico (sem IA externa). Um único "documento" (aeDoc) por módulo
+// alimenta o painel, o PNG e o Excel — por isso os três são idênticos por construção.
+// Fontes: csatAllData, allIndicadores (TMA / senhas) e posAllResultados — todos já
+// em memória pelos carregadores compartilhados (nenhuma coleção nova é lida).
+// ═════════════════════════════════════════════════════════════════
+const AE_COR = { ouro:'#C9A227', escuro:'#0a0a0f', azul:'#5b8def', verde:'#22a559', verm:'#e5484d', ambar:'#d98a00', cinza:'#6b7280', navy:'#1f2a44' };
+let _aeDoc = { csat:null, pos:null };
+let _aeCharts = {};
+let aeCsatSup = '';                       // '' | 'leonardo' | 'victor'
+let aePosEst = { ano:'', meses:[], sup:'', posto:'', iniciado:false };
+
+function aeEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function aeC(t, n, nf, cor){ return { t:String(t), n:(n==null||!isFinite(n))?null:n, nf:nf||'', c:cor||'' }; }
+function aeT(c){ return (c && typeof c==='object') ? c.t : String(c==null?'':c); }
+function aeNum(v){ const n = Number(v); return isFinite(n) ? n : null; }
+function aeF2(n){ return n==null ? '—' : n.toFixed(2).replace('.',','); }
+function aeFSin2(n){ return n==null ? '—' : (n>0?'+':(n<0?'−':'')) + Math.abs(n).toFixed(2).replace('.',','); }
+function aeFInt(n){ return n==null ? '—' : Math.round(n).toLocaleString('pt-BR'); }
+function aeFBRL(n){ return n==null ? '—' : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0}); }
+function aeFPct(f){ return f==null ? '—' : (f*100).toFixed(1).replace('.',',')+'%'; }
+function aeFPctSin(f){ return f==null ? '—' : (f>0?'+':(f<0?'−':''))+Math.abs(f*100).toFixed(1).replace('.',',')+'%'; }
+function aeFBRLCompacto(n){ if(n==null) return ''; const a=Math.abs(n); if(a>=1e6) return 'R$ '+(n/1e6).toFixed(2).replace('.',',')+' mi'; if(a>=1e3) return 'R$ '+(n/1e3).toFixed(1).replace('.',',')+' mil'; return 'R$ '+Math.round(n); }
+function aeCanon(n){ return _opNormNome(_opNomeCanonicoOficial(n)); }
+function aeMesRef(m){ return _opNormMesRef(m); }
+function aeLista(a){ a=a.filter(Boolean); if(a.length<=1) return a.join(''); return a.slice(0,-1).join(', ')+' e '+a[a.length-1]; }
+function aeLabelMes(m){ return csatLabelMes(m); }
+function aeMesesTxt(ms){ return ms.length ? ms.map(aeLabelMes).join(', ') : '—'; }
+
+// Mapa posto canônico → nome do supervisor (mesma atribuição do restante do sistema)
+function aeMapaSup(){
+  const map = new Map();
+  Object.keys(CSAT_SUPERVISORES).forEach(k => {
+    _opPostosSupervisorOficial(k).forEach(p => map.set(p, CSAT_SUPERVISORES[k].nome));
+  });
+  return map;
+}
+function aeSetSup(k){ return k ? _opPostosSupervisorOficial(k) : null; }
+function aePostoAtivoNoMes(canon, mes){
+  if (canon === 'PARQUE MAMBUCABA' && mes < IND_MAMBUCABA_INICIO) return false;   // posto novo a partir de 11/2026
+  if (canon === 'GUARUS' && mes >= '2026-12') return false;                        // encerrou em 11/2026
+  return true;
+}
+// N meses de calendário imediatamente anteriores ao primeiro mês selecionado
+function aeMesesAnteriores(meses){
+  if (!meses.length) return [];
+  const [a,m] = [...meses].sort()[0].split('-').map(Number);
+  const out = []; let y=a, mo=m;
+  for (let i=0;i<meses.length;i++){ mo--; if(mo<1){mo=12;y--;} out.push(`${y}-${String(mo).padStart(2,'0')}`); }
+  return out.sort();
+}
+
+// ─────────────────────────── CSAT ───────────────────────────
+function aeCsatAgg(docs){
+  let pesq=0, soma=0, cSoma=0, cPesq=0, detr=0, prom=0, neu=0;
+  docs.forEach(d => {
+    const p = d.pesquisas||0; pesq += p; soma += (d.notaMedia||0)*p;
+    if (d.notaCordialidade>0){ cSoma += d.notaCordialidade*p; cPesq += p; }
+    detr += d.detratores||0; prom += d.promotores||0; neu += d.neutros||0;
+  });
+  return { n:docs.length, pesq, nota: pesq>0 ? soma/pesq : null, cord: cPesq>0 ? cSoma/cPesq : null, detr, prom, neu };
+}
+function aeCsatDocsFiltrados(meses, posto, sup){
+  const supSet = aeSetSup(sup), ms = new Set(meses), alvo = posto ? aeCanon(posto) : '';
+  return csatAllData.filter(d => {
+    if (!ms.has(aeMesRef(d.mesRef))) return false;
+    const c = aeCanon(d.postoNome);
+    if (alvo && c !== alvo) return false;
+    if (supSet && !supSet.has(c)) return false;
+    return true;
+  }).map(d => Object.assign({}, d, { _canon: aeCanon(d.postoNome), _mes: aeMesRef(d.mesRef) }));
+}
+// TMA — mesma fonte e metodologia da Operação (média simples dos TMA dos registros do módulo Indicadores)
+function aeTmaSeg(meses, posto, sup){
+  if (!indicadoresCarregados || !allIndicadores.length) return null;
+  const supSet = aeSetSup(sup), ms = new Set(meses), alvo = posto ? aeCanon(posto) : '';
+  const arr = indFiltrarEscopo(allIndicadores.filter(d => {
+    if (!ms.has(aeMesRef(d.mesRef))) return false;
+    const c = aeCanon(d.postoNome);
+    if (alvo && c !== alvo) return false;
+    if (supSet && !supSet.has(c)) return false;
+    return true;
+  }), true);
+  if (!arr.length) return null;
+  const cons = _opConsolidarIndicadores(arr);
+  return cons.tmaSeg;
+}
+function aeCsatPorPosto(docs, mapaSup, tmaFn){
+  const g = new Map();
+  docs.forEach(d => { if(!g.has(d._canon)) g.set(d._canon, []); g.get(d._canon).push(d); });
+  const out = [];
+  g.forEach((arr, canon) => {
+    const a = aeCsatAgg(arr), mesesCom = new Set(arr.map(d=>d._mes)).size;
+    out.push({ posto:canon, sup: mapaSup.get(canon)||'—', pesq:a.pesq, nota:a.nota, cord:a.cord, detr:a.detr, mesesCom,
+               amostraInsuf: a.pesq < CSAT_AMOSTRA_MINIMA * Math.max(1,mesesCom), tma: tmaFn ? tmaFn(canon) : null });
+  });
+  return out;
+}
+
+function aeCsatMontarDoc(){
+  const meses = [...csatMesesSelecionados].map(aeMesRef).sort();
+  const posto = _csatFiltroPosto || '', sup = aeCsatSup;
+  const supNome = sup ? CSAT_SUPERVISORES[sup].nome : 'Todos';
+  const doc = { modulo:'CSAT', titulo:'Análise Executiva — Pesquisa CSAT', arquivoBase:'Analise_Executiva_CSAT',
+    filtros:[['Período', aeMesesTxt(meses)], ['Supervisor', supNome], ['Posto', posto ? aeCanon(posto) : 'Todos os postos']],
+    kpis:[], graficos:[], blocos:[], notas:[] };
+  doc.sub = `${aeMesesTxt(meses)} · Supervisor: ${supNome} · Posto: ${posto ? aeCanon(posto) : 'Todos'}`;
+  doc.gerado = 'Gerado em ' + new Date().toLocaleString('pt-BR');
+  if (!meses.length){ doc.vazio = 'Selecione ao menos um mês no seletor de período.'; return doc; }
+
+  const docs = aeCsatDocsFiltrados(meses, posto, sup);
+  if (!docs.length){ doc.vazio = 'Nenhum dado de CSAT para os filtros selecionados.'; return doc; }
+  const mapaSup = aeMapaSup();
+  const ag = aeCsatAgg(docs);
+  const ant = aeMesesAnteriores(meses);
+  const docsAnt = aeCsatDocsFiltrados(ant, posto, sup);
+  const agAnt = docsAnt.length ? aeCsatAgg(docsAnt) : null;
+  const tmaAtual = aeTmaSeg(meses, posto, sup), tmaAnt = aeTmaSeg(ant, posto, sup);
+  const tmaPosto = c => aeTmaSeg(meses, c, '');
+  const postos = aeCsatPorPosto(docs, mapaSup, tmaPosto);
+  const abaixo = postos.filter(p => p.nota!=null && p.nota < CSAT_META).sort((a,b)=>a.nota-b.nota);
+  const META = CSAT_META;
+  // dados detalhados (pesquisas individuais RG) — complementam, nunca substituem, o consolidado
+  const detMesesSet = new Set(csatDetAll.map(d => aeMesRef(d.mesRef)));
+  const mesesComDet = meses.filter(m => detMesesSet.has(m)), mesesSemDet = meses.filter(m => !detMesesSet.has(m));
+  const det = aeDetRows(meses, posto, sup), detAnt = aeDetRows(ant, posto, sup);
+  const aD = aeDetAgg(det), aDAnt = detAnt.length ? aeDetAgg(detAnt) : null;
+  const pesqConsDet = aeCsatAgg(docs.filter(d => detMesesSet.has(d._mes))).pesq;
+  const cob = pesqConsDet>0 ? det.length/pesqConsDet : null;
+  const mesesDetTxt = csatDetAll.length ? `${aeLabelMes(aeMesRef(csatDetAll[0].mesRef))} a ${aeLabelMes(aeMesRef(csatDetAll[csatDetAll.length-1].mesRef))}` : '';
+
+  // 1.1 KPIs
+  const dNota = (ag.nota!=null) ? ag.nota - META : null;
+  doc.kpis.push({ rot:'CSAT geral', c:aeC(aeF2(ag.nota), ag.nota, '0.00'), cor: ag.nota>=META ? AE_COR.verde : AE_COR.verm,
+    sub:`Meta ${aeF2(META)} · ${dNota>=0?'acima':'abaixo'} (${aeFSin2(dNota)}) · ponderado por pesquisas` });
+  doc.kpis.push({ rot:'Pesquisas recebidas', c:aeC(aeFInt(ag.pesq), ag.pesq, '#,##0'), cor:AE_COR.azul,
+    sub:`${postos.length} posto(s) com pesquisa no período` });
+  doc.kpis.push({ rot:'Postos abaixo da meta', c:aeC(String(abaixo.length), abaixo.length, '0'), cor: abaixo.length ? AE_COR.verm : AE_COR.verde,
+    sub:`de ${postos.length} avaliado(s) · meta ${aeF2(META)}` });
+  doc.kpis.push(aD.n>0
+    ? { rot:'Avaliações negativas (CSAT 1 a 4)', c:aeC(aeFInt(aD.neg), aD.neg, '#,##0'), cor:AE_COR.verm,
+        sub:`${aeFPct(aD.neg/aD.n)} de ${aeFInt(aD.n)} pesquisas detalhadas${cob!=null && cob<0.995 ? ' · cobertura '+aeFPct(cob) : ''}` }
+    : { rot:'Avaliações negativas (CSAT 1 a 4)', c:aeC('Sem detalhe'), cor:AE_COR.cinza, indisp:true,
+        sub:'Sem pesquisas individuais importadas para este recorte (apenas consolidado)' });
+  doc.kpis.push({ rot:'Detratores (qualificação)', c:aeC(aeFInt(ag.detr), ag.detr, '#,##0'), cor:AE_COR.ambar,
+    sub:`${aeFPct(ag.pesq>0?ag.detr/ag.pesq:null)} das pesquisas · critério da qualificação, não é nota 1–4` });
+  doc.kpis.push({ rot:'TMA (tempo médio de atendimento)', c: tmaAtual!=null ? aeC(fmtTempo(tmaAtual), tmaAtual/86400, 'mm:ss') : aeC('Sem dados'), cor:AE_COR.cinza, indisp: tmaAtual==null,
+    sub: tmaAtual!=null ? `Fonte: Indicadores${tmaAnt!=null ? ' · período anterior '+fmtTempo(tmaAnt)+' ('+((tmaAtual-tmaAnt)>=0?'+':'−')+Math.abs(Math.round(tmaAtual-tmaAnt))+' s)' : ' · sem período anterior'}` : 'Sem registros de Indicadores para os filtros' });
+
+  // 1.2 Evolução mensal
+  const porMes = new Map(); docs.forEach(d => { if(!porMes.has(d._mes)) porMes.set(d._mes, []); porMes.get(d._mes).push(d); });
+  const labels = [], vals = [], destaque = [], linhas = [];
+  meses.forEach(m => {
+    const a = porMes.has(m) ? aeCsatAgg(porMes.get(m)) : null;
+    labels.push(aeLabelMes(m)); vals.push(a && a.nota!=null ? Math.round(a.nota*100)/100 : null);
+    const baixo = !!(a && a.nota!=null && a.nota < META); destaque.push(baixo);
+    linhas.push([aeLabelMes(m), a ? aeC(aeF2(a.nota), a.nota, '0.00', baixo?AE_COR.verm:'') : 'Sem dados', a ? aeC(aeFInt(a.pesq), a.pesq, '#,##0') : '—',
+                 aeC(aeF2(META), META, '0.00'), a ? (baixo ? 'Abaixo da meta' : 'Na meta') : 'Sem dados']);
+  });
+  const vv = vals.filter(v=>v!=null);
+  const ymin = Math.max(0, Math.floor((Math.min(...vv, META) - 0.3)*10)/10);
+  doc.graficos.push({ id:'evolucao', titulo:'Evolução mensal do CSAT', tipo:'barra', labels, series:[{ nome:'CSAT', vals, cor:AE_COR.azul }],
+    destaque, meta:{ valor:META, rot:'Meta '+aeF2(META) }, fmt:'2d', ymin, ymax:5,
+    colunas:['Mês','CSAT','Pesquisas','Meta','Situação'], linhas, nota:'Meses abaixo da meta em vermelho. Mês sem registro aparece sem barra (não é zero).' });
+
+  // 1.3 Cordialidade x Resolutividade (pesquisas individuais; sem detalhe, Cordialidade segue do consolidado e Resolutividade fica "Sem dados")
+  const dif = (a,b) => (a!=null && b!=null) ? a-b : null;
+  const usaDet = aD.n>0;
+  const cordAtual = usaDet ? aD.cord : ag.cord, cordAnt = usaDet ? (aDAnt ? aDAnt.cord : null) : (agAnt ? agAnt.cord : null);
+  const resAtual = usaDet ? aD.resol : null, resAnt = usaDet && aDAnt ? aDAnt.resol : null;
+  const cel = (v, ref) => v!=null ? aeC(aeF2(v), v, '0.00') : (ref || 'Sem dados');
+  const varc = (a,b) => dif(a,b)!=null ? aeC(aeFSin2(dif(a,b)), dif(a,b), '+0.00;-0.00;0.00') : '—';
+  const lin13 = [
+    ['CSAT geral', aeC(aeF2(ag.nota), ag.nota,'0.00'), agAnt&&agAnt.nota!=null ? aeC(aeF2(agAnt.nota), agAnt.nota,'0.00') : 'Sem dados', varc(ag.nota, agAnt?agAnt.nota:null)],
+    ['Cordialidade', cel(cordAtual), cel(cordAnt), varc(cordAtual, cordAnt)],
+    ['Resolutividade', cel(resAtual, 'Sem dados detalhados'), cel(resAnt), varc(resAtual, resAnt)]
+  ];
+  doc.blocos.push({ id:'cordres', tipo:'tabela', titulo:'Cordialidade × Resolutividade', cor:AE_COR.navy,
+    colunas:[{rot:'Critério',al:'l'},{rot:'Período atual',al:'r'},{rot:'Período anterior equivalente',al:'r'},{rot:'Variação',al:'r'}], linhas:lin13,
+    aviso: (usaDet ? `Cordialidade e Resolutividade calculadas sobre as ${aeFInt(aD.n)} pesquisas individuais do recorte (mesma base). ` : 'Sem pesquisas individuais no recorte: Cordialidade vem do consolidado e a Resolutividade não pode ser calculada. ')
+      + 'CSAT geral segue a metodologia consolidada. Período anterior = '+(ant.length? aeMesesTxt(ant):'—')+(aDAnt||agAnt?'':' (sem dados).'),
+    destaqueTxt: (()=>{
+      if (cordAtual==null && resAtual==null) return 'Cordialidade e Resolutividade sem dados no período.';
+      const partes = [], crit = [];
+      if (cordAtual!=null) crit.push(['Cordialidade', cordAtual, cordAnt]);
+      if (resAtual!=null) crit.push(['Resolutividade', resAtual, resAnt]);
+      crit.sort((a,b)=>a[1]-b[1]);
+      const pior = crit[0];
+      if (crit.length>1) partes.push(`${pior[0]} é o critério de menor nota (${aeF2(pior[1])} contra ${aeF2(crit[1][1])} de ${crit[1][0]})`);
+      crit.forEach(c => { if (c[2]!=null && c[1] < c[2]) partes.push(`${c[0]} caiu ${aeF2(c[2]-c[1])} ponto(s) em relação ao período anterior`); });
+      if (crit.length===1 && ag.nota!=null && crit[0][1] < ag.nota) partes.push(`${crit[0][0]} está abaixo da nota geral (${aeF2(crit[0][1])} contra ${aeF2(ag.nota)})`);
+      return partes.length ? `Critério que merece atenção: ${pior[0]} — ${partes.join('; ')}.` : `Sem sinal de piora nos critérios medidos (menor nota: ${pior[0]}, ${aeF2(pior[1])}).`;
+    })() });
+
+  // 1.4 Top 3 serviços ofensores — nº de pesquisas com CSAT 1 a 4 (coluna CSAT da base), por serviço (MOTIVO)
+  const rankSv = aeRankServicos(det), svTodos = aeServicos(det), dvs = svTodos.find(x => aeEhDiversas(x.m));
+  if (!det.length){
+    doc.blocos.push({ id:'servicos', tipo:'aviso', titulo:'Top 3 serviços ofensores', cor:AE_COR.navy,
+      txt:`Sem pesquisas individuais (com o serviço) para este recorte: só há o consolidado.${mesesDetTxt?` Períodos com detalhe: ${mesesDetTxt}.`:' Nenhuma planilha com os campos detalhados foi importada ainda.'} Importe a planilha Base completa (com MOTIVO, CSAT e as colunas de Cordialidade e Resolutividade) na aba Importar.` });
+  } else {
+    const linhasSv = rankSv.slice(0,3).map((x,i) => [aeC(String(i+1), i+1, '0'), x.m, aeC(aeFInt(x.neg), x.neg,'#,##0', AE_COR.verm), aeC(aeFInt(x.n), x.n,'#,##0'), aeC(aeFPct(x.neg/x.n), x.neg/x.n,'0.0%'), x.n<5 ? 'Amostra pequena (< 5 pesquisas)' : '—']);
+    if (dvs && dvs.neg>0) linhasSv.push(['—', 'DIVERSAS (serviço não identificado)', aeC(aeFInt(dvs.neg), dvs.neg,'#,##0'), aeC(aeFInt(dvs.n), dvs.n,'#,##0'), aeC(aeFPct(dvs.neg/dvs.n), dvs.neg/dvs.n,'0.0%'), 'Tratada à parte; fora do ranking']);
+    doc.blocos.push({ id:'servicos', tipo:'tabela', titulo:'Top 3 serviços ofensores (pesquisas com CSAT de 1 a 4)', cor:AE_COR.navy,
+      colunas:[{rot:'#',al:'r'},{rot:'Serviço',al:'l'},{rot:'Avaliações negativas',al:'r'},{rot:'Total de pesquisas',al:'r'},{rot:'% negativo',al:'r'},{rot:'Observação',al:'l'}],
+      linhas:linhasSv, vazio:'Nenhum serviço específico com avaliações negativas no recorte.',
+      aviso:`Ranking por nº de pesquisas com CSAT de 1 a 4. DIVERSAS não identifica o serviço e fica fora do ranking. Base: ${aeFInt(det.length)} pesquisas individuais${cob!=null?` (${aeFPct(cob)} do consolidado nos meses com detalhe)`:''}.` });
+  }
+
+  // 1.5 Postos / supervisões que merecem atenção
+  const linSup = [];
+  const gSup = new Map(); docs.forEach(d => { const s = mapaSup.get(d._canon)||'—'; if(!gSup.has(s)) gSup.set(s, []); gSup.get(s).push(d); });
+  [...gSup.keys()].sort().forEach(s => {
+    const a = aeCsatAgg(gSup.get(s)), ps = postos.filter(p=>p.sup===s);
+    const key = Object.keys(CSAT_SUPERVISORES).find(k=>CSAT_SUPERVISORES[k].nome===s);
+    const t = key ? aeTmaSeg(meses, posto, key) : null;
+    const ps_ = aePrincipalServico(det.filter(r => (mapaSup.get(r._canon)||'—') === s));
+    linSup.push([s, aeC(aeF2(a.nota), a.nota,'0.00', a.nota<META?AE_COR.verm:''), aeC(aeFInt(a.pesq), a.pesq,'#,##0'), aeC(String(ps.length), ps.length,'0'),
+                 aeC(String(ps.filter(p=>p.nota!=null&&p.nota<META).length), ps.filter(p=>p.nota!=null&&p.nota<META).length,'0'), t!=null?aeC(fmtTempo(t), t/86400,'mm:ss'):'Sem dados', ps_.txt]);
+  });
+  doc.blocos.push({ id:'sup', tipo:'tabela', titulo:'Supervisões', cor:AE_COR.navy,
+    colunas:[{rot:'Supervisão',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Postos',al:'r'},{rot:'Abaixo da meta',al:'r'},{rot:'TMA',al:'r'},{rot:'Serviço com mais avaliações negativas',al:'l'}], linhas:linSup });
+  const linPostos = abaixo.slice(0,12).map(p => [p.posto, p.sup, aeC(aeF2(p.nota), p.nota,'0.00', AE_COR.verm), aeC(aeFInt(p.pesq), p.pesq,'#,##0'), aeC(aeFInt(p.detr), p.detr,'#,##0'),
+      p.tma!=null?aeC(fmtTempo(p.tma), p.tma/86400,'mm:ss'):'Sem dados', aePrincipalServico(det.filter(r => r._canon===p.posto)).txt, p.amostraInsuf ? `Amostra insuficiente (< ${CSAT_AMOSTRA_MINIMA} pesquisas/mês)` : '—']);
+  doc.blocos.push({ id:'postos', tipo:'tabela', titulo:'Postos que merecem atenção (abaixo da meta, menor nota primeiro)', cor:AE_COR.navy,
+    colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Detratores',al:'r'},{rot:'TMA',al:'r'},{rot:'Serviço com mais avaliações negativas',al:'l'},{rot:'Observação',al:'l'}], linhas:linPostos,
+    vazio:'Nenhum posto abaixo da meta no período.',
+    aviso: (abaixo.length>12 ? `Exibindo os 12 menores de ${abaixo.length} postos abaixo da meta. ` : '') + `Serviço com mais avaliações negativas só é indicado com pelo menos ${AE_MIN_NEG_TOTAL} avaliações negativas no posto e ${AE_MIN_NEG_SERVICO} no serviço (DIVERSAS não conta). TMA exibido apenas como informação operacional.` });
+
+  // 1.6 Diagnóstico (até 3)
+  const diag = [];
+  {
+    let t = `CSAT de ${aeF2(ag.nota)} no período, ${ag.nota>=META?'acima':'abaixo'} da meta de ${aeF2(META)} (${aeFSin2(dNota)}), com ${aeFInt(ag.pesq)} pesquisas.`;
+    if (agAnt && agAnt.nota!=null){ const v = ag.nota-agAnt.nota; t += ` Em relação ao período anterior equivalente (${aeMesesTxt(ant)}: ${aeF2(agAnt.nota)}), ${Math.abs(v)<0.005?'ficou estável':(v>0?'houve melhora de ':'houve queda de ')+aeF2(Math.abs(v))}.`; }
+    else t += ' Não há dados do período anterior equivalente para comparação.';
+    diag.push(t);
+  }
+  {
+    const insuf = postos.filter(p=>p.amostraInsuf).length;
+    let t = abaixo.length ? `${abaixo.length} de ${postos.length} postos estão abaixo da meta; as menores notas são de ${aeLista(abaixo.slice(0,3).map(p=>`${p.posto} (${aeF2(p.nota)})`))}.` : `Todos os ${postos.length} postos avaliados atingiram a meta no período.`;
+    if (insuf) t += ` ${insuf} posto(s) têm amostra insuficiente (< ${CSAT_AMOSTRA_MINIMA} pesquisas por mês) — leitura com cautela.`;
+    diag.push(t);
+  }
+  {
+    const partes = [];
+    if (aD.n>0){
+      const top = rankSv[0];
+      partes.push(top ? `Das ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4) nas pesquisas detalhadas, o serviço com mais ocorrências é ${top.m} (${top.neg}; ${aeFPct(top.neg/top.n)} das suas pesquisas)${dvs && dvs.neg>top.neg ? `, e DIVERSAS (${dvs.neg}), que não identifica o serviço, está à parte` : ''}.` : `Foram ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4), sem serviço específico predominante.`);
+    }
+    const crit = []; if (cordAtual!=null) crit.push(['Cordialidade', cordAtual]); if (resAtual!=null) crit.push(['Resolutividade', resAtual]);
+    if (crit.length>1){ crit.sort((a,b)=>a[1]-b[1]); partes.push(`${crit[0][0]} (${aeF2(crit[0][1])}) está abaixo de ${crit[1][0]} (${aeF2(crit[1][1])}).`); }
+    else if (crit.length===1) partes.push(`${crit[0][0]} em ${aeF2(crit[0][1])}${cordAnt!=null&&crit[0][0]==='Cordialidade'?` (${aeFSin2(cordAtual-cordAnt)} vs período anterior)`:''}.`);
+    if (tmaAtual!=null) partes.push(`TMA médio de ${fmtTempo(tmaAtual)}${tmaAnt!=null?` (${(tmaAtual-tmaAnt)>=0?'+':'−'}${Math.abs(Math.round(tmaAtual-tmaAnt))} s vs período anterior)`:''}; qualquer relação com o CSAT é só hipótese operacional, sem causalidade comprovada.`);
+    if (partes.length) diag.push(partes.join(' '));
+  }
+  doc.blocos.push({ id:'diag', tipo:'texto', titulo:'Diagnóstico executivo', cor:AE_COR.ouro, itens: diag.slice(0,3).map((t,i)=>({ tit:`Conclusão ${i+1}`, txt:t })) });
+
+  // 1.7 Direcionamentos operacionais (até 3)
+  const dir = [];
+  if (abaixo.length) dir.push(`Priorizar o acompanhamento dos postos ${aeLista(abaixo.slice(0,3).map(p=>p.posto))}: revisar os comentários dos detratores e definir ação corretiva.`);
+  const insufL = postos.filter(p=>p.amostraInsuf);
+  if (insufL.length) dir.push(`Ampliar a coleta de pesquisas em ${aeLista(insufL.slice(0,3).map(p=>p.posto))}${insufL.length>3?' e outros':''} antes de concluir sobre o desempenho (amostra abaixo de ${CSAT_AMOSTRA_MINIMA} por mês).`);
+  const dirServ = [], dirCrit = [];
+  if (rankSv[0] && rankSv[0].neg>=AE_MIN_NEG_SERVICO) dirServ.push(`Revisar o procedimento e a orientação ao cliente no serviço ${rankSv[0].m}${rankSv[1]&&rankSv[1].neg>=AE_MIN_NEG_SERVICO?` e em ${rankSv[1].m}`:''}, que concentram as avaliações negativas (CSAT 1 a 4).`);
+  { const cands = []; if (cordAtual!=null) cands.push(['Cordialidade', cordAtual, cordAnt]); if (resAtual!=null) cands.push(['Resolutividade', resAtual, resAnt]);
+    cands.sort((a,b)=>a[1]-b[1]); const w = cands[0];
+    if (w && ((w[2]!=null && w[1]<w[2]) || (ag.nota!=null && w[1]<ag.nota) || (cands.length>1 && cands[1][1]-w[1]>=0.05)))
+      dirCrit.push(w[0]==='Resolutividade' ? 'Reforçar a solução final do atendimento (conferir o encaminhamento e o retorno ao cliente) nos postos de menor nota.' : 'Reforçar a abordagem de cordialidade no atendimento (acolhimento e linguagem) nos postos de menor nota.'); }
+  const base3 = dir.filter(t => /^Priorizar/.test(t)), amostra = dir.filter(t => /^Ampliar/.test(t));
+  dir.length = 0; [...base3, ...dirServ, ...dirCrit, ...amostra].forEach(t => dir.push(t));
+  if (!dir.length) dir.push('Manter a rotina atual e monitorar os postos com menor margem sobre a meta.');
+  doc.blocos.push({ id:'dir', tipo:'texto', titulo:'Direcionamentos operacionais', cor:AE_COR.ouro, itens: dir.slice(0,3).map((t,i)=>({ tit:`${i+1}`, txt:t })),
+    acao:{ rot:'📋 Abrir Planos de Ação (5W2H)', fn:"switchCsatTab('acoes')" } });
+
+  doc.notas.push('Fontes: CSAT consolidado (pesquisas importadas), pesquisas individuais RG sem dados pessoais (serviço, CSAT, Cordialidade e Resolutividade) e Indicadores (TMA — média simples dos TMA dos registros, mesma metodologia da Operação).');
+  doc.notas.push(csatDetAll.length
+    ? `Dados detalhados: ${mesesDetTxt}. No período selecionado: ${mesesComDet.length} de ${meses.length} mês(es) com detalhe${mesesSemDet.length?` (apenas consolidado em: ${aeMesesTxt(mesesSemDet)})`:''}${cob!=null?`; cobertura ${aeFPct(cob)} das pesquisas consolidadas nesses meses`:''}. Avaliação negativa = pesquisa com CSAT de 1 a 4 (coluna CSAT; não é a QUALIFICAÇÃO nem a satisfação do atendimento).`
+    : 'Dados detalhados: nenhuma pesquisa individual importada — indicadores de Resolutividade, avaliações CSAT 1 a 4 e serviços ofensores aguardam a importação da planilha Base.');
+  doc.notas.push('CSAT geral ponderado pelo nº de pesquisas. Detratores seguem a qualificação da pesquisa e não equivalem às notas 1–4. Período anterior equivalente = mesma quantidade de meses imediatamente anteriores ao primeiro mês selecionado.');
+  return doc;
+}
+
+// ─────────────────────────── POS ───────────────────────────
+function aePosRegistrosMes(m){ return posAllResultados.filter(d => aeMesRef(d.mesRef) === m); }
+function aePosDocsFiltrados(meses, posto, sup){
+  const supSet = aeSetSup(sup), ms = new Set(meses), alvo = posto ? aeCanon(posto) : '';
+  return posAllResultados.filter(d => {
+    if (!ms.has(aeMesRef(d.mesRef))) return false;
+    const c = aeCanon(d.postoNome);
+    if (alvo && c !== alvo) return false;
+    if (supSet && !supSet.has(c)) return false;
+    return true;
+  }).map(d => Object.assign({}, d, { _canon: aeCanon(d.postoNome), _mes: aeMesRef(d.mesRef) }));
+}
+function aePosAgg(docs){
+  let valor=0, qtd=0; const mov = new Set();
+  docs.forEach(d => { valor += d.valor||0; qtd += d.qtd||0; if ((d.qtd||0)>0 || (d.valor||0)>0) mov.add(d._canon); });
+  return { valor, qtd, mov };
+}
+function aePosMesesDisponiveis(){
+  return [...new Set(posAllResultados.map(d=>aeMesRef(d.mesRef)).filter(Boolean))].sort();
+}
+function aePosMontarDoc(){
+  const est = aePosEst, meses = [...est.meses].sort();
+  const posto = est.posto, sup = est.sup;
+  const supNome = sup ? CSAT_SUPERVISORES[sup].nome : 'Todos';
+  const doc = { modulo:'POS', titulo:'Análise Executiva — Máquinas de Cartão POS', arquivoBase:'Analise_Executiva_POS',
+    filtros:[['Período', aeMesesTxt(meses)], ['Supervisor', supNome], ['Posto', posto ? aeCanon(posto) : 'Todos os postos']],
+    kpis:[], graficos:[], blocos:[], notas:[] };
+  doc.sub = `${aeMesesTxt(meses)} · Supervisor: ${supNome} · Posto: ${posto ? aeCanon(posto) : 'Todos'}`;
+  doc.gerado = 'Gerado em ' + new Date().toLocaleString('pt-BR');
+  if (!meses.length){ doc.vazio = 'Selecione ao menos um mês.'; return doc; }
+  const mesesCom = meses.filter(m => aePosRegistrosMes(m).length>0), mesesSem = meses.filter(m => !mesesCom.includes(m));
+  if (!mesesCom.length){ doc.vazio = 'Sem dados de POS importados para o período selecionado.'; return doc; }
+  if (mesesSem.length) doc.notas.push(`Mês(es) sem importação de POS, desconsiderados nos cálculos: ${aeMesesTxt(mesesSem)}.`);
+
+  const mapaSup = aeMapaSup(), supSet = aeSetSup(sup), alvo = posto ? aeCanon(posto) : '';
+  const docs = aePosDocsFiltrados(mesesCom, posto, sup);
+  const ag = aePosAgg(docs);
+  const ant = aeMesesAnteriores(mesesCom).filter(m => aePosRegistrosMes(m).length>0);
+  const agAnt = ant.length ? aePosAgg(aePosDocsFiltrados(ant, posto, sup)) : null;
+
+  // universo esperado (postos ativos em ao menos um dos meses com dados), respeitando filtros
+  const universo = TODOS_POSTOS_RG.map(aeCanon).filter(c => (!alvo || c===alvo) && (!supSet || supSet.has(c)) && mesesCom.some(m => aePostoAtivoNoMes(c, m)));
+  const semMov = universo.filter(c => !ag.mov.has(c));
+  const comMov = [...ag.mov].sort();
+  const dV = (agAnt && agAnt.valor>0) ? (ag.valor-agAnt.valor)/agAnt.valor : null;
+  const dQ = (agAnt && agAnt.qtd>0) ? (ag.qtd-agAnt.qtd)/agAnt.qtd : null;
+  const antTxt = ant.length ? aeMesesTxt(ant) : '';
+
+  // por posto
+  const porPosto = new Map();
+  docs.forEach(d => { const p = porPosto.get(d._canon) || { valor:0, qtd:0, meses:new Set() }; p.valor += d.valor||0; p.qtd += d.qtd||0; if((d.qtd||0)>0||(d.valor||0)>0) p.meses.add(d._mes); porPosto.set(d._canon, p); });
+  // transações por 100 senhas — somente com correspondência completa nos Indicadores
+  const senhasIdx = new Map();
+  if (indicadoresCarregados) indFiltrarEscopo(allIndicadores, true).forEach(d => { const k = aeCanon(d.postoNome)+'|'+aeMesRef(d.mesRef); const s = aeNum(d.senhasAtendidas); if (s>0) senhasIdx.set(k, (senhasIdx.get(k)||0)+s); });
+  const por100 = new Map(); let comPar = 0;
+  comMov.forEach(c => {
+    const ms = [...porPosto.get(c).meses]; let q=0, s=0, ok=ms.length>0;
+    docs.filter(d=>d._canon===c).forEach(d => { const k = c+'|'+d._mes; if(!senhasIdx.has(k)) ok=false; else { q += d.qtd||0; s += senhasIdx.get(k); } });
+    if (ok && s>0){ por100.set(c, q/s*100); comPar++; }
+  });
+  const matchCompleto = comMov.length>0 && comPar===comMov.length;
+  let redeQ=0, redeS=0; if (matchCompleto){ docs.forEach(d => { redeQ += d.qtd||0; redeS += senhasIdx.get(d._canon+'|'+d._mes)||0; }); }
+
+  // 2.1 KPIs
+  doc.kpis.push({ rot:'Transações', c:aeC(aeFInt(ag.qtd), ag.qtd,'#,##0'), cor:AE_COR.azul, sub:`${mesesCom.length} mês(es) com dados` });
+  doc.kpis.push({ rot:'Valor total', c:aeC(aeFBRL(ag.valor), ag.valor,'"R$" #,##0'), cor:AE_COR.verde, sub:`Ticket médio ${ag.qtd>0?aeFBRL(ag.valor/ag.qtd):'—'}` });
+  doc.kpis.push({ rot:'Postos com movimento', c:aeC(String(comMov.length), comMov.length,'0'), cor:AE_COR.azul, sub:`de ${universo.length} posto(s) esperado(s)` });
+  doc.kpis.push({ rot:'Postos sem movimento', c:aeC(String(semMov.length), semMov.length,'0'), cor: semMov.length?AE_COR.ambar:AE_COR.verde, sub:'Sem movimento registrado no período — ausência de registro não é lançamento zerado' });
+  doc.kpis.push({ rot:'Valor vs período anterior', c: dV!=null ? aeC(aeFPctSin(dV), dV,'+0.0%;-0.0%;0.0%') : aeC('Sem base'), cor: dV==null?AE_COR.cinza:(dV>=0?AE_COR.verde:AE_COR.verm), indisp:dV==null,
+    sub: agAnt ? `${antTxt}: ${aeFBRL(agAnt.valor)}` : 'Sem dados do período anterior equivalente' });
+  doc.kpis.push({ rot:'Transações vs período anterior', c: dQ!=null ? aeC(aeFPctSin(dQ), dQ,'+0.0%;-0.0%;0.0%') : aeC('Sem base'), cor: dQ==null?AE_COR.cinza:(dQ>=0?AE_COR.verde:AE_COR.verm), indisp:dQ==null,
+    sub: agAnt ? `${antTxt}: ${aeFInt(agAnt.qtd)} transações` : 'Sem dados do período anterior equivalente' });
+  if (matchCompleto) doc.kpis.push({ rot:'Transações por 100 senhas', c:aeC(aeF2(redeQ/redeS*100), redeQ/redeS*100,'0.00'), cor:AE_COR.cinza, sub:'Cruzamento com Indicadores (mesmos postos e meses) — complementar' });
+
+  // 2.2 Evolução mensal
+  const labels=[], vals=[], linhas=[];
+  meses.forEach(m => {
+    const dm = docs.filter(d=>d._mes===m);
+    if (!mesesCom.includes(m)){ labels.push(aeLabelMes(m)); vals.push(null); linhas.push([aeLabelMes(m),'Sem importação','—','—']); return; }
+    const a = aePosAgg(dm); labels.push(aeLabelMes(m)); vals.push(a.valor);
+    linhas.push([aeLabelMes(m), aeC(aeFBRL(a.valor), a.valor,'"R$" #,##0'), aeC(aeFInt(a.qtd), a.qtd,'#,##0'), aeC(String(a.mov.size), a.mov.size,'0')]);
+  });
+  doc.graficos.push({ id:'evolucao', titulo:'Evolução mensal do valor negociado', tipo:'barra', labels, series:[{ nome:'Valor (R$)', vals, cor:AE_COR.azul }],
+    destaque:labels.map(()=>false), meta:null, fmt:'brl', ymin:0, ymax:null,
+    colunas:['Mês','Valor (R$)','Transações','Postos com movimento'], linhas, nota:'Mês sem importação aparece sem barra (não é zero).' });
+
+  // 2.3 Ranking
+  const rank = comMov.map(c => { const p = porPosto.get(c); return { posto:c, sup:mapaSup.get(c)||'—', valor:p.valor, qtd:p.qtd }; }).sort((a,b)=>b.valor-a.valor || b.qtd-a.qtd);
+  const colsRank = [{rot:'#',al:'r'},{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Valor',al:'r'},{rot:'Transações',al:'r'},{rot:'Ticket médio',al:'r'},{rot:'% do valor',al:'r'}];
+  if (matchCompleto) colsRank.push({rot:'Trans./100 senhas',al:'r'});
+  doc.blocos.push({ id:'ranking', tipo:'tabela', titulo:'Ranking de postos por valor negociado', cor:AE_COR.navy, colunas:colsRank,
+    linhas: rank.map((r,i) => { const row = [aeC(String(i+1), i+1,'0'), r.posto, r.sup, aeC(aeFBRL(r.valor), r.valor,'"R$" #,##0'), aeC(aeFInt(r.qtd), r.qtd,'#,##0'),
+        r.qtd>0 ? aeC(aeFBRL(r.valor/r.qtd), r.valor/r.qtd,'"R$" #,##0') : '—', ag.valor>0 ? aeC(aeFPct(r.valor/ag.valor), r.valor/ag.valor,'0.0%') : '—'];
+      if (matchCompleto) row.push(por100.has(r.posto) ? aeC(aeF2(por100.get(r.posto)), por100.get(r.posto),'0.00') : '—'); return row; }),
+    vazio:'Nenhum posto com movimento no período.',
+    aviso: matchCompleto ? '' : 'Transações por 100 senhas não exibidas: não há correspondência completa com os Indicadores (mesmos postos e meses).' });
+  const menor = [...rank].sort((a,b)=>a.qtd-b.qtd || a.valor-b.valor).slice(0,5);
+  doc.blocos.push({ id:'menoruso', tipo:'tabela', titulo:'Menor uso (postos com movimento)', cor:AE_COR.navy,
+    colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Transações',al:'r'},{rot:'Valor',al:'r'}],
+    linhas: menor.map(r => [r.posto, r.sup, aeC(aeFInt(r.qtd), r.qtd,'#,##0'), aeC(aeFBRL(r.valor), r.valor,'"R$" #,##0')]), vazio:'Sem postos com movimento.' });
+  const ultMov = c => { const ms = posAllResultados.filter(d => aeCanon(d.postoNome)===c && ((d.qtd||0)>0||(d.valor||0)>0)).map(d=>aeMesRef(d.mesRef)).sort(); return ms.length ? aeLabelMes(ms[ms.length-1]) : 'Nenhum no histórico carregado'; };
+  doc.blocos.push({ id:'semmov', tipo:'tabela', titulo:'Postos sem movimento registrado no período', cor:AE_COR.ambar,
+    colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Último movimento no histórico',al:'l'}],
+    linhas: semMov.map(c => [c, mapaSup.get(c)||'—', ultMov(c)]), vazio:'Todos os postos esperados tiveram movimento no período.',
+    aviso:'Sem registro de movimento significa que não há lançamento importado para o posto no período; não indica, por si só, que a máquina esteve parada.' });
+
+  // 2.4 Diagnóstico
+  const diag = [];
+  diag.push(`${aeFBRL(ag.valor)} negociados em ${aeFInt(ag.qtd)} transações por ${comMov.length} posto(s) com movimento.` + (dV!=null ? ` Em relação ao período anterior equivalente (${antTxt}), o valor ${dV>=0?'subiu':'caiu'} ${aeFPct(Math.abs(dV))}${dQ!=null?` e as transações ${dQ>=0?'subiram':'caíram'} ${aeFPct(Math.abs(dQ))}`:''}.` : ' Não há período anterior equivalente com dados para comparação.'));
+  if (rank.length>=4){ const top3 = rank.slice(0,3), sh = ag.valor>0 ? top3.reduce((s,r)=>s+r.valor,0)/ag.valor : null;
+    diag.push(`Os 3 postos de maior valor (${aeLista(top3.map(r=>r.posto))}) concentram ${aeFPct(sh)} do total negociado.`); }
+  diag.push(semMov.length ? `${semMov.length} de ${universo.length} posto(s) sem movimento registrado no período: ${aeLista(semMov.slice(0,4))}${semMov.length>4?' e outros':''}.` : `Todos os ${universo.length} postos esperados tiveram movimento registrado no período.`);
+  doc.blocos.push({ id:'diag', tipo:'texto', titulo:'Diagnóstico executivo', cor:AE_COR.ouro, itens: diag.slice(0,3).map((t,i)=>({ tit:`Conclusão ${i+1}`, txt:t })) });
+
+  // 2.5 Direcionamentos
+  const dir = [];
+  if (semMov.length) dir.push(`Confirmar com ${aeLista(semMov.slice(0,3))}${semMov.length>3?' e demais':''} se há máquina em uso e se o movimento foi importado, antes de qualquer cobrança.`);
+  if (menor.length && rank.length>=5) dir.push(`Acompanhar a adoção da máquina nos postos de menor uso (${aeLista(menor.slice(0,3).map(r=>r.posto))}) e orientar a oferta do pagamento por cartão no atendimento.`);
+  if (agAnt && dV!=null && dV<0){
+    const antDocs = aePosDocsFiltrados(ant, posto, sup), pa = new Map(); antDocs.forEach(d => pa.set(d._canon, (pa.get(d._canon)||0)+(d.valor||0)));
+    const quedas = rank.map(r => ({ posto:r.posto, d:r.valor-(pa.get(r.posto)||0) })).filter(x => (pa.get(x.posto)||0)>0 && x.d<0).sort((a,b)=>a.d-b.d).slice(0,3);
+    if (quedas.length) dir.push(`Investigar a queda de valor frente ao período anterior em ${aeLista(quedas.map(q=>`${q.posto} (${aeFBRL(q.d)})`))}.`);
+  }
+  if (!dir.length) dir.push('Manter o acompanhamento mensal e replicar as práticas dos postos de maior valor nos demais.');
+  doc.blocos.push({ id:'dir', tipo:'texto', titulo:'Direcionamentos operacionais', cor:AE_COR.ouro, itens: dir.slice(0,3).map((t,i)=>({ tit:`${i+1}`, txt:t })) });
+
+  doc.notas.push('Fonte: resultados POS importados (valor e transações por posto/mês). Postos "esperados": rede oficial no mês (Parque Mambucaba a partir de 11/2026; Guarus até 11/2026).');
+  doc.notas.push('Período anterior equivalente = mesma quantidade de meses imediatamente anteriores ao primeiro mês selecionado, considerando só meses com dados importados. Atribuição de supervisor: a mesma do restante do sistema.');
+  return doc;
+}
+
+// ─────────────────────────── Painel (HTML + Chart.js) ───────────────────────────
+function aeHtmlCelula(c, al){
+  const t = aeEsc(aeT(c)); const cor = (c && typeof c==='object' && c.c) ? `color:${c.c};font-weight:700;` : '';
+  return `<td style="padding:6px 10px;text-align:${al==='r'?'right':'left'};${cor}white-space:nowrap">${t}</td>`;
+}
+function aeHtmlDoc(doc, pfx){
+  if (doc.vazio) return `<div style="text-align:center;padding:50px;color:var(--text3)">${aeEsc(doc.vazio)}</div>`;
+  let h = '';
+  h += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px">`;
+  doc.kpis.forEach(k => {
+    h += `<div class="card" style="padding:12px 14px;border-left:4px solid ${k.cor}"><div style="font-size:10.5px;color:var(--text3);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-bottom:3px">${aeEsc(k.rot)}</div>`+
+         `<div style="font-size:${k.indisp?16:22}px;font-weight:700;color:${k.indisp?'var(--text3)':'var(--text1)'};line-height:1.2">${aeEsc(aeT(k.c))}</div>`+
+         `<div style="font-size:10.5px;color:var(--text3);margin-top:3px;line-height:1.35">${aeEsc(k.sub||'')}</div></div>`;
+  });
+  h += `</div>`;
+  doc.graficos.forEach((g,i) => {
+    h += `<div class="card" style="padding:12px 14px;margin-bottom:14px"><div style="font-size:13px;font-weight:700;color:var(--text1);margin-bottom:8px">${aeEsc(g.titulo)}</div>`+
+         `<div style="position:relative;height:240px"><canvas id="${pfx}-g${i}"></canvas></div>`+
+         (()=>{ const tr = aeTransp(g); return `<div style="overflow-x:auto;margin-top:8px"><table style="border-collapse:collapse;font-size:11.5px;width:100%"><thead><tr><th style="padding:4px 8px;text-align:left"></th>`+
+            tr.cab.map(c=>`<th style="padding:4px 8px;text-align:center;color:var(--text3);font-size:10.5px;white-space:nowrap">${aeEsc(c)}</th>`).join('')+`</tr></thead><tbody>`+
+            tr.linhas.map(l=>`<tr style="border-top:1px solid var(--border)"><td style="padding:4px 8px;color:var(--text3);font-weight:700;white-space:nowrap">${aeEsc(l[0])}</td>`+l.slice(1).map(c=>{ const cor = (c && typeof c==='object' && c.c) ? `color:${c.c};font-weight:700;` : ''; return `<td style="padding:4px 8px;text-align:center;white-space:nowrap;${cor}">${aeEsc(aeT(c))}</td>`; }).join('')+`</tr>`).join('')+`</tbody></table></div>`; })()+
+         (g.nota?`<div style="font-size:10.5px;color:var(--text3);margin-top:6px">${aeEsc(g.nota)}</div>`:'')+`</div>`;
+  });
+  doc.blocos.forEach(b => {
+    h += `<div class="card" style="padding:0;margin-bottom:14px;overflow:hidden"><div style="background:${b.cor};color:#fff;padding:8px 14px;font-size:13px;font-weight:700">${aeEsc(b.titulo)}</div><div style="padding:10px 14px">`;
+    if (b.tipo==='tabela'){
+      if (!b.linhas.length) h += `<div style="font-size:12px;color:var(--text3);padding:6px 0">${aeEsc(b.vazio||'Sem dados.')}</div>`;
+      else {
+        h += `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr>`+
+          b.colunas.map(c=>`<th style="padding:6px 10px;text-align:${c.al==='r'?'right':'left'};color:var(--text3);font-size:10.5px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">${aeEsc(c.rot)}</th>`).join('')+`</tr></thead><tbody>`+
+          b.linhas.map(l=>`<tr style="border-bottom:1px solid var(--border)">`+l.map((c,j)=>aeHtmlCelula(c,b.colunas[j].al)).join('')+`</tr>`).join('')+`</tbody></table></div>`;
+      }
+      if (b.destaqueTxt) h += `<div style="font-size:12px;color:var(--text1);margin-top:8px;font-weight:600">${aeEsc(b.destaqueTxt)}</div>`;
+      if (b.aviso) h += `<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.45">${aeEsc(b.aviso)}</div>`;
+    } else if (b.tipo==='aviso'){
+      h += `<div style="font-size:12px;color:var(--text2);line-height:1.5;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:10px 12px">${aeEsc(b.txt)}</div>`;
+    } else if (b.tipo==='texto'){
+      b.itens.forEach(it => { h += `<div style="display:flex;gap:10px;margin:6px 0;font-size:12.5px;line-height:1.5;color:var(--text1)"><span style="font-weight:700;color:${AE_COR.ouro};min-width:84px">${aeEsc(it.tit)}</span><span>${aeEsc(it.txt)}</span></div>`; });
+      if (b.acao) h += `<div style="margin-top:8px"><button class="btn btn-sm btn-secondary" onclick="${b.acao.fn}">${aeEsc(b.acao.rot)}</button></div>`;
+    }
+    h += `</div></div>`;
+  });
+  doc.notas.forEach(n => { h += `<div style="font-size:10.5px;color:var(--text3);margin:4px 0;line-height:1.45">${aeEsc(n)}</div>`; });
+  return h;
+}
+function aeTransp(g){
+  const cab = g.labels.slice(), linhas = [];
+  for (let j=1;j<g.colunas.length;j++) linhas.push([g.colunas[j]].concat(g.linhas.map(l => l[j])));
+  return { cab, linhas };
+}
+function aeFmtVal(g, v){ return g.fmt==='brl' ? aeFBRLCompacto(v) : aeF2(v); }
+function aeMontarGraficos(doc, pfx){
+  Object.keys(_aeCharts).filter(k=>k.startsWith(pfx)).forEach(k => { try{ _aeCharts[k].destroy(); }catch(e){} delete _aeCharts[k]; });
+  if (doc.vazio || typeof Chart==='undefined') return;
+  doc.graficos.forEach((g,i) => {
+    const cv = document.getElementById(`${pfx}-g${i}`); if(!cv) return;
+    const ds = [{ type:'bar', label:g.series[0].nome, data:g.series[0].vals, backgroundColor:g.series[0].vals.map((v,j)=>g.destaque[j]?AE_COR.verm:g.series[0].cor), borderRadius:4, maxBarThickness:56,
+                  _labelFmt:v=>aeFmtVal(g,v), _labelColor:'#8b93a7' }];
+    if (g.meta) ds.push({ type:'line', label:g.meta.rot, data:g.labels.map(()=>g.meta.valor), borderColor:AE_COR.ouro, borderDash:[6,4], borderWidth:2, pointRadius:0, fill:false, _noLabels:true });
+    _aeCharts[`${pfx}-g${i}`] = new Chart(cv, { type:'bar', data:{ labels:g.labels, datasets:ds }, plugins:[CsatDataLabels],
+      options:{ responsive:true, maintainAspectRatio:false, animation:false, layout:{ padding:{ top:18 } },
+        plugins:{ legend:{ display:!!g.meta, labels:{ boxWidth:14, color:'#8b93a7', font:{size:11} } }, tooltip:{ callbacks:{ label:c => `${c.dataset.label}: ${c.dataset.type==='line' ? aeF2(c.parsed.y) : aeFmtVal(g, c.parsed.y)}` } } },
+        scales:{ y:{ min:g.ymin, max:g.ymax==null?undefined:g.ymax, ticks:{ color:'#8b93a7', callback:v => g.fmt==='brl'?aeFBRLCompacto(v):v }, grid:{ color:'rgba(128,128,128,.15)' } }, x:{ ticks:{ color:'#8b93a7' }, grid:{ display:false } } } } });
+  });
+}
+
+// ─────────────────────────── PNG (canvas) ───────────────────────────
+function aeQuebrar(x, texto, larg){
+  const pal = String(texto).split(/\s+/), out = []; let l = '';
+  pal.forEach(p => { const t = l ? l+' '+p : p; if (x.measureText(t).width > larg && l){ out.push(l); l = p; } else l = t; });
+  if (l) out.push(l); return out;
+}
+function aeElipse(x, t, larg){ t = String(t); if (x.measureText(t).width <= larg) return t; while (t.length>1 && x.measureText(t+'…').width > larg) t = t.slice(0,-1); return t+'…'; }
+function aeLayoutPng(x, doc, W, logo, draw){
+  const F = 'Syne, "Segoe UI", Arial, sans-serif', PAD = 32, IW = W - PAD*2;
+  let y = 0;
+  const txt = (t, px, py, font, cor, al) => { if(!draw) return; x.font = font; x.fillStyle = cor; x.textAlign = al||'left'; x.textBaseline='middle'; x.fillText(t, px, py); };
+  const rect = (cor, rx, ry, rw, rh) => { if(!draw) return; x.fillStyle = cor; x.fillRect(rx, ry, rw, rh); };
+  // cabeçalho
+  const headH = 104;
+  if (draw){ const gr = x.createLinearGradient(0,0,W,0); gr.addColorStop(0,'#0a0a0f'); gr.addColorStop(1,'#1f1f33'); x.fillStyle = gr; x.fillRect(0,0,W,headH); }
+  rect(AE_COR.ouro, 0, headH-4, W, 4);
+  let tx = PAD; if (draw && logo){ const lh = 82, lw = lh*logo.width/logo.height; x.drawImage(logo, PAD, 9, lw, lh); tx = PAD+lw+18; }
+  txt(doc.titulo, tx, 38, `800 27px ${F}`, '#ffffff'); txt(doc.sub, tx, 68, `600 14px ${F}`, AE_COR.ouro);
+  txt(doc.gerado, W-PAD, 20, `500 12px ${F}`, '#b8b8cc', 'right');
+  y = headH + 20;
+  if (doc.vazio){ txt(doc.vazio, PAD, y+20, `600 16px ${F}`, '#444'); return y + 60; }
+  // KPIs
+  const nk = doc.kpis.length, cols = nk>=6 ? 6 : nk, gap = 12, kw = (IW - gap*(cols-1))/cols, kh = 92;
+  doc.kpis.forEach((k,i) => {
+    const kx = PAD + (i%cols)*(kw+gap), ky = y + Math.floor(i/cols)*(kh+gap);
+    rect('#f5f5fa', kx, ky, kw, kh); rect(k.cor, kx, ky, 5, kh);
+    if (draw){ x.font = `700 10px ${F}`; txt(aeElipse(x, k.rot.toUpperCase(), kw-22), kx+14, ky+14, `700 10px ${F}`, '#6a6a80'); }
+    txt(aeElipse(x, aeT(k.c), kw-22), kx+14, ky+42, `800 ${k.indisp?17:26}px ${F}`, k.indisp?'#6b7280':'#14141f');
+    x.font = `500 10.5px ${F}`; const sl = aeQuebrar(x, k.sub||'', kw-24).slice(0,3);
+    sl.forEach((l,j) => txt(l, kx+14, ky+64+j*13, `500 10.5px ${F}`, '#6a6a80'));
+  });
+  y += Math.ceil(nk/cols)*(kh+gap) + 6;
+  // gráficos
+  doc.graficos.forEach(g => {
+    const gh = 270; rect(AE_COR.navy, PAD, y, IW, 32); txt(g.titulo, PAD+14, y+16, `800 15px ${F}`, '#ffffff'); y += 32;
+    if (draw){
+      const cx = PAD+60, cy = y+26, cw = IW-80, ch = gh-80, n = g.labels.length;
+      const vs = g.series[0].vals.filter(v=>v!=null); let ymax = g.ymax!=null ? g.ymax : Math.max(...vs, 1)*1.12; const ymin = g.ymin||0;
+      const py = v => cy + ch - (v-ymin)/(ymax-ymin)*ch;
+      x.strokeStyle = '#e1e1ec'; x.lineWidth = 1; x.font = `500 11px ${F}`;
+      for (let t=0;t<=4;t++){ const v = ymin+(ymax-ymin)*t/4, yy = py(v); x.beginPath(); x.moveTo(cx,yy+.5); x.lineTo(cx+cw,yy+.5); x.stroke(); txt(g.fmt==='brl'?aeFBRLCompacto(v):v.toFixed(2).replace('.',','), cx-8, yy, `500 11px ${F}`, '#6a6a80', 'right'); }
+      const bw = Math.min(70, cw/n*0.55);
+      g.labels.forEach((lb,j) => { const bx = cx + cw/n*(j+.5), v = g.series[0].vals[j];
+        if (v!=null){ rect(g.destaque[j]?AE_COR.verm:g.series[0].cor, bx-bw/2, py(v), bw, py(ymin)-py(v)); txt(aeFmtVal(g,v), bx, py(v)-9, `700 12px ${F}`, '#2a2a3e', 'center'); }
+        txt(lb, bx, cy+ch+16, `600 12px ${F}`, '#2a2a3e', 'center'); });
+      if (g.meta){ const ym = py(g.meta.valor); x.save(); x.setLineDash([8,5]); x.strokeStyle = AE_COR.ouro; x.lineWidth = 2; x.beginPath(); x.moveTo(cx,ym); x.lineTo(cx+cw,ym); x.stroke(); x.restore(); txt(g.meta.rot, cx+cw, ym-9, `700 11px ${F}`, '#8a6d00', 'right'); }
+    }
+    y += gh;
+    { const tr = aeTransp(g), rh = 22, cw0 = 120, cwN = (IW-cw0)/Math.max(1,tr.cab.length);
+      rect('#ececf6', PAD, y, IW, rh); tr.cab.forEach((c,j) => txt(c, PAD+cw0+cwN*(j+.5), y+rh/2, `700 11px ${F}`, '#4a4a60', 'center')); y += rh;
+      tr.linhas.forEach((l,i) => { if (i%2) rect('#f7f7fb', PAD, y, IW, rh); txt(l[0], PAD+10, y+rh/2, `700 11px ${F}`, '#4a4a60', 'left');
+        l.slice(1).forEach((c,j) => { const col = (c && typeof c==='object' && c.c) ? c.c : '#1e1e2e'; if (draw) x.font = `600 11.5px ${F}`; txt(draw ? aeElipse(x, aeT(c), cwN-8) : '', PAD+cw0+cwN*(j+.5), y+rh/2, `600 11.5px ${F}`, col, 'center'); }); y += rh; });
+      y += 6; }
+    if (g.nota){ x.font = `500 11px ${F}`; txt(g.nota, PAD, y+8, `500 11px ${F}`, '#6a6a80'); y += 18; }
+    y += 10;
+  });
+  // blocos
+  doc.blocos.forEach(b => {
+    rect(b.cor, PAD, y, IW, 34); txt(b.titulo, PAD+14, y+17, `800 15px ${F}`, '#ffffff'); y += 34;
+    if (b.tipo==='tabela'){
+      if (!b.linhas.length){ y += 8; txt(b.vazio||'Sem dados.', PAD+8, y+12, `500 13px ${F}`, '#6a6a80'); y += 28; }
+      else {
+        x.font = `600 12px ${F}`; const pad = 12;
+        const w = b.colunas.map((c,j) => { let m = x.measureText(c.rot.toUpperCase()).width; b.linhas.forEach(l => { m = Math.max(m, x.measureText(aeT(l[j])).width); }); return m + pad*2; });
+        let tot = w.reduce((a,b)=>a+b,0);
+        if (tot > IW){ const f = IW/tot; for (let j=0;j<w.length;j++) w[j]*=f; } else { const extra = (IW-tot)/w.length; for (let j=0;j<w.length;j++) w[j]+=extra; }
+        const rh = 26; rect('#ececf6', PAD, y, IW, rh);
+        let cxp = PAD; b.colunas.forEach((c,j) => { txt(c.rot.toUpperCase(), c.al==='r'?cxp+w[j]-pad:cxp+pad, y+rh/2, `700 11px ${F}`, '#4a4a60', c.al==='r'?'right':'left'); cxp += w[j]; });
+        y += rh;
+        b.linhas.forEach((l,i) => { if (i%2) rect('#f7f7fb', PAD, y, IW, rh); let cx2 = PAD;
+          l.forEach((c,j) => { const al = b.colunas[j].al, cor = (c && typeof c==='object' && c.c) ? c.c : '#1e1e2e', bold = (c && typeof c==='object' && c.c);
+            if (draw) x.font = `${bold?700:500} 12px ${F}`;
+            const t = draw ? aeElipse(x, aeT(c), w[j]-pad*2) : ''; txt(t, al==='r'?cx2+w[j]-pad:cx2+pad, y+rh/2, `${bold?700:500} 12px ${F}`, cor, al==='r'?'right':'left'); cx2 += w[j]; });
+          y += rh; });
+      }
+      x.font = `700 13px ${F}`;
+      if (b.destaqueTxt){ aeQuebrar(x, b.destaqueTxt, IW-16).forEach(l => { y += 6; txt(l, PAD+8, y+10, `700 13px ${F}`, '#14141f'); y += 14; }); y += 4; }
+      if (b.aviso){ x.font = `500 11px ${F}`; aeQuebrar(x, b.aviso, IW-16).forEach(l => { y += 3; txt(l, PAD+8, y+9, `500 11px ${F}`, '#6a6a80'); y += 13; }); y += 4; }
+    } else if (b.tipo==='aviso'){
+      x.font = `500 13px ${F}`; const ls = aeQuebrar(x, b.txt, IW-32); const bh = ls.length*18+18; y += 8; rect('#fff6e0', PAD, y, IW, bh);
+      ls.forEach((l,i) => txt(l, PAD+14, y+17+i*18, `500 13px ${F}`, '#5a4300')); y += bh;
+    } else if (b.tipo==='texto'){
+      b.itens.forEach(it => { x.font = `500 14px ${F}`; const ls = aeQuebrar(x, it.txt, IW-120); y += 8;
+        txt(it.tit, PAD+14, y+10, `800 13px ${F}`, '#8a6d00'); ls.forEach((l,i) => txt(l, PAD+106, y+10+i*19, `500 14px ${F}`, '#14141f')); y += Math.max(1,ls.length)*19 + 2; });
+      y += 4;
+    }
+    y += 16;
+  });
+  // rodapé
+  x.font = `500 11px ${F}`; doc.notas.forEach(n => { aeQuebrar(x, n, IW).forEach(l => { txt(l, PAD, y+8, `500 11px ${F}`, '#6a6a80'); y += 15; }); y += 3; });
+  return y + 20;
+}
+async function aeDocPng(doc){
+  try { await Promise.all([document.fonts.load('700 14px Syne'), document.fonts.load('600 14px Syne'), document.fonts.load('500 14px Syne')]); } catch(e){}
+  const logo = await csrCarregarImg(csrLogoSrc());
+  const W = 1440, esc = 2, medida = document.createElement('canvas').getContext('2d');
+  const H = Math.ceil(aeLayoutPng(medida, doc, W, logo, false));
+  const cv = document.createElement('canvas'); cv.width = W*esc; cv.height = H*esc;
+  const x = cv.getContext('2d'); x.scale(esc, esc); x.fillStyle = '#ffffff'; x.fillRect(0,0,W,H);
+  aeLayoutPng(x, doc, W, logo, true);
+  return await new Promise(res => cv.toBlob(res, 'image/png'));
+}
+
+// ─────────────────────────── Excel (ExcelJS) ───────────────────────────
+async function aeDocExcel(doc){
+  await csrCarregarExcelJS();
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Gestão Conect@'; 
+  const ws = wb.addWorksheet('Análise Executiva', { views:[{ showGridLines:false }] });
+  const NC = 8; for (let i=1;i<=NC;i++) ws.getColumn(i).width = i===1 ? 34 : (i===2 ? 22 : 18);
+  const argb = c => 'FF' + String(c).replace('#','').toUpperCase();
+  let r = 1;
+  const merge = (row, txt, fill, fcor, bold, size, alt) => { ws.mergeCells(row,1,row,NC); const c = ws.getCell(row,1); c.value = txt; c.font = { bold:!!bold, color:{argb:argb(fcor||'#000000')}, size:size||11 };
+    if (fill) c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:argb(fill)} }; c.alignment = { vertical:'middle', wrapText:true }; if (alt) ws.getRow(row).height = alt; };
+  const altTxt = t => Math.max(18, Math.ceil(String(t).length/120)*16+4);
+  merge(r++, doc.titulo, AE_COR.escuro, '#ffffff', true, 16, 30);
+  merge(r++, doc.sub, AE_COR.escuro, AE_COR.ouro, true, 11, 20);
+  doc.filtros.forEach(f => { ws.getCell(r,1).value = f[0]; ws.getCell(r,1).font = {bold:true}; ws.mergeCells(r,2,r,NC); ws.getCell(r,2).value = f[1]; r++; });
+  ws.getCell(r,1).value = 'Geração'; ws.getCell(r,1).font = {bold:true}; ws.mergeCells(r,2,r,NC); ws.getCell(r,2).value = doc.gerado.replace('Gerado em ',''); r += 2;
+  if (doc.vazio){ merge(r++, doc.vazio); }
+  else {
+    const hdr = (row, cols) => cols.forEach((t,j) => { const c = ws.getCell(row, j+1); c.value = t; c.font = {bold:true}; c.fill = { type:'pattern', pattern:'solid', fgColor:{argb:'FFECECF6'} }; c.alignment = { horizontal: j===0?'left':'center', wrapText:true }; });
+    const put = (row, col, cell, al) => { const c = ws.getCell(row, col); if (cell && typeof cell==='object' && cell.n!=null){ c.value = cell.n; if (cell.nf) c.numFmt = cell.nf; c.alignment = { horizontal:'right' }; } else { c.value = aeT(cell); c.alignment = { horizontal: al==='r'?'right':'left', wrapText:true, vertical:'top' }; }
+      if (cell && typeof cell==='object' && cell.c) c.font = { bold:true, color:{argb:argb(cell.c)} }; };
+    merge(r++, 'Indicadores', AE_COR.navy, '#ffffff', true, 12, 22);
+    hdr(r, ['Indicador','Valor','Observação']); ws.mergeCells(r,3,r,NC); r++;
+    doc.kpis.forEach(k => { ws.getCell(r,1).value = k.rot; put(r,2,k.c,'r'); ws.mergeCells(r,3,r,NC); ws.getCell(r,3).value = k.sub||''; ws.getCell(r,3).alignment = { wrapText:true, vertical:'top' }; ws.getRow(r).height = altTxt(k.sub||''); r++; });
+    r++;
+    doc.graficos.forEach(g => { merge(r++, g.titulo + (g.meta?` (${g.meta.rot})`:''), AE_COR.navy, '#ffffff', true, 12, 22);
+      hdr(r++, g.colunas); g.linhas.forEach(l => { l.forEach((c,j) => put(r,j+1,c,j===0?'l':'r')); r++; });
+      if (g.nota){ merge(r++, g.nota, null, '#555555', false, 10); } r++; });
+    doc.blocos.forEach(b => {
+      merge(r++, b.titulo, b.cor, '#ffffff', true, 12, 22);
+      if (b.tipo==='tabela'){
+        if (!b.linhas.length){ merge(r++, b.vazio||'Sem dados.'); }
+        else { hdr(r++, b.colunas.map(c=>c.rot)); b.linhas.forEach(l => { l.forEach((c,j) => put(r,j+1,c,b.colunas[j].al)); r++; }); }
+        if (b.destaqueTxt){ merge(r, b.destaqueTxt, null, '#000000', true, 11, altTxt(b.destaqueTxt)); r++; }
+        if (b.aviso){ merge(r, b.aviso, null, '#555555', false, 10, altTxt(b.aviso)); r++; }
+      } else if (b.tipo==='aviso'){ merge(r, b.txt, 'FFF6E0', '#5a4300', false, 11, altTxt(b.txt)); r++; }
+      else if (b.tipo==='texto'){ b.itens.forEach(it => { ws.getCell(r,1).value = it.tit; ws.getCell(r,1).font = {bold:true}; ws.getCell(r,1).alignment = {vertical:'top'}; ws.mergeCells(r,2,r,NC); ws.getCell(r,2).value = it.txt; ws.getCell(r,2).alignment = { wrapText:true, vertical:'top' }; ws.getRow(r).height = altTxt(it.txt); r++; }); }
+      r++;
+    });
+    doc.notas.forEach(n => { merge(r, n, null, '#555555', false, 10, altTxt(n)); r++; });
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  return new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function aeNomeArquivo(doc, ext){
+  const ms = (doc.filtros[0][1]||'').replace(/[^\w]+/g,'_').replace(/^_|_$/g,'');
+  return `${doc.arquivoBase}_${ms||'periodo'}.${ext}`;
+}
+async function aeExportar(mod, tipo, btn){
+  const doc = _aeDoc[mod]; if (!doc || doc.vazio){ toast('Nada para exportar com os filtros atuais.','err'); return; }
+  const txt0 = btn ? btn.textContent : ''; if (btn){ btn.disabled = true; btn.textContent = 'Gerando…'; }
+  try {
+    const blob = tipo==='png' ? await aeDocPng(doc) : await aeDocExcel(doc);
+    csrBaixarBlob(blob, aeNomeArquivo(doc, tipo==='png'?'png':'xlsx'));
+  } catch(e){ console.error(e); toast('Falha ao gerar o arquivo: '+(e && e.message || e),'err'); }
+  finally { if (btn){ btn.disabled = false; btn.textContent = txt0; } }
+}
+
+// ─────────────────────────── CSAT: aba ───────────────────────────
+let _aeCsatTok = 0;
+function aeCsatSelecionarSup(v){ aeCsatSup = v || ''; renderCsatExec(); }
+async function renderCsatExec(){
+  const el = document.getElementById('csat-exec-content'); if (!el) return;
+  const tok = ++_aeCsatTok;
+  if (!indicadoresCarregados){ el.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text3)">Carregando…</div>';
+    try { await carregarTodosIndicadores(); } catch(e){ console.warn('[AE] Indicadores indisponíveis para o TMA', e); } }
+  try { await initCsatDetalhe(); } catch(e){ console.warn('[AE] detalhe indisponível', e); }
+  if (tok !== _aeCsatTok || csatTabAtiva !== 'exec') return;
+  const doc = aeCsatMontarDoc(); _aeDoc.csat = doc;
+  el.innerHTML = aeHtmlDoc(doc, 'aecsat'); aeMontarGraficos(doc, 'aecsat');
+  const bar = document.getElementById('csat-exec-sup'); if (bar) bar.value = aeCsatSup;
+  ['csat-exec-png','csat-exec-xlsx'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !!doc.vazio; });
+}
+
+// ─────────────────────────── POS: aba ───────────────────────────
+let _aePosTok = 0;
+function aePosIniciar(){
+  if (aePosEst.iniciado) return;
+  const disp = aePosMesesDisponiveis();
+  const base = (typeof posMesSelecionado==='string' && posMesSelecionado) ? aeMesRef(posMesSelecionado) : disp[disp.length-1];
+  aePosEst.meses = base ? [base] : []; aePosEst.ano = base ? base.slice(0,4) : ''; aePosEst.iniciado = true;
+}
+function aePosToggleMes(m){ const i = aePosEst.meses.indexOf(m); if (i>=0) aePosEst.meses.splice(i,1); else aePosEst.meses.push(m); aePosEst.meses.sort(); renderPOSExec(); }
+function aePosAno(a){ aePosEst.ano = a; renderPOSExec(); }
+function aePosTodosAno(){ const s = new Set(aePosEst.meses); aePosMesesDisponiveis().filter(m=>m.startsWith(aePosEst.ano)).forEach(m=>s.add(m)); aePosEst.meses = [...s].sort(); renderPOSExec(); }
+function aePosLimpar(){ aePosEst.meses = []; renderPOSExec(); }
+function aePosSup(v){ aePosEst.sup = v||''; if (aePosEst.posto && aePosEst.sup && !_opPostosSupervisorOficial(aePosEst.sup).has(aeCanon(aePosEst.posto))) aePosEst.posto=''; renderPOSExec(); }
+function aePosPosto(v){ aePosEst.posto = v||''; renderPOSExec(); }
+async function renderPOSExec(){
+  const wrap = document.getElementById('pos-exec-content'), bar = document.getElementById('pos-exec-filtros'); if (!wrap || !bar) return;
+  const tok = ++_aePosTok;
+  if (!posAllResultados.length){ try { await initPOS(); } catch(e){} }
+  if (!indicadoresCarregados){ try { await carregarTodosIndicadores(); } catch(e){ console.warn('[AE] Indicadores indisponíveis para o cruzamento por senhas', e); } }
+  if (tok !== _aePosTok || posTabAtiva !== 'exec') return;
+  aePosIniciar();
+  const disp = aePosMesesDisponiveis(), anos = [...new Set(disp.map(m=>m.slice(0,4)))];
+  if (!anos.includes(aePosEst.ano) && anos.length) aePosEst.ano = anos[anos.length-1];
+  const chip = m => { const on = aePosEst.meses.includes(m); return `<button class="btn btn-sm ${on?'btn-primary':'btn-secondary'}" style="font-size:11px;padding:3px 10px" onclick="aePosToggleMes('${m}')">${aeEsc(aeLabelMes(m))}</button>`; };
+  const canonLista = [...new Set(TODOS_POSTOS_RG.map(aeCanon))].filter(c => !aePosEst.sup || _opPostosSupervisorOficial(aePosEst.sup).has(c)).sort();
+  bar.innerHTML = `<span style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.7px;font-weight:700">Período:</span>`+
+    `<select class="form-select" style="width:90px;font-size:12px" onchange="aePosAno(this.value)">${anos.map(a=>`<option value="${a}" ${a===aePosEst.ano?'selected':''}>${a}</option>`).join('')}</select>`+
+    disp.filter(m=>m.startsWith(aePosEst.ano)).map(chip).join('')+
+    `<button class="btn btn-sm btn-secondary" style="font-size:11px;padding:3px 10px" onclick="aePosTodosAno()">Todos</button><button class="btn btn-sm btn-secondary" style="font-size:11px;padding:3px 10px" onclick="aePosLimpar()">Limpar</button>`+
+    `<select class="form-select" style="width:auto;min-width:150px;font-size:12px" onchange="aePosSup(this.value)"><option value="">Supervisor: Todos</option>${Object.keys(CSAT_SUPERVISORES).map(k=>`<option value="${k}" ${k===aePosEst.sup?'selected':''}>${aeEsc(CSAT_SUPERVISORES[k].nome)}</option>`).join('')}</select>`+
+    `<select class="form-select" style="width:auto;min-width:190px;font-size:12px" onchange="aePosPosto(this.value)"><option value="">Posto: Todos</option>${canonLista.map(c=>`<option value="${aeEsc(c)}" ${c===aeCanon(aePosEst.posto||'')?'selected':''}>${aeEsc(c)}</option>`).join('')}</select>`+
+    `<span style="flex:1"></span><button class="btn btn-sm btn-secondary" id="pos-exec-png" onclick="aeExportar('pos','png',this)">🖼️ PNG</button><button class="btn btn-sm btn-secondary" id="pos-exec-xlsx" onclick="aeExportar('pos','xlsx',this)">📗 Excel</button>`;
+  const doc = aePosMontarDoc(); _aeDoc.pos = doc;
+  wrap.innerHTML = aeHtmlDoc(doc, 'aepos'); aeMontarGraficos(doc, 'aepos');
+  ['pos-exec-png','pos-exec-xlsx'].forEach(id => { const b = document.getElementById(id); if (b) b.disabled = !!doc.vazio; });
+}
+
+// ═════════════════════════════════════════════════════════════════
+// CSAT DETALHADO — pesquisas individuais RG (sem dados pessoais)
+// Guardado em csat_config/detalhe_AAAA-MM (mesma coleção/regras do CSAT, nenhuma regra nova).
+// Cada pesquisa vira um registro compacto {i:id anônimo, p:posto, m:serviço(MOTIVO), c:CSAT 1–5, k:cordialidade, r:resolutividade, h:hash do conteúdo}.
+// Nome do atendente, nº de instalação, protocolo e comentários NÃO são gravados aqui.
+// O consolidado (coleção csat) continua exatamente como antes.
+// ═════════════════════════════════════════════════════════════════
+const CSAT_DET_COL = 'csat_config', CSAT_DET_PREFIX = 'detalhe_';
+let csatDetAll = [];          // [{mesRef, rows:[{i,p,m,c,k,r,h}]}]
+let csatDetErro = '';
+async function initCsatDetalhe(){ return _compartilhar('csatdet', _initCsatDetalheImpl); }
+async function _initCsatDetalheImpl(){
+  if (_cacheFresco('csatdet')) return;
+  try {
+    const snap = await db.collection(CSAT_DET_COL).where('tipo','==','detalhe').get();
+    csatDetAll = []; snap.forEach(d => { const x = d.data(); if (x && x.mesRef && Array.isArray(x.rows)) csatDetAll.push(x); });
+    csatDetAll.sort((a,b)=>String(a.mesRef).localeCompare(String(b.mesRef)));
+    csatDetErro = ''; _cacheMarca('csatdet');
+  } catch(e){ csatDetErro = String(e && e.message || e); console.warn('[CSAT detalhe] leitura indisponível', e); }
+}
+function csatHash(s){   // cyrb53 — identificador anônimo e estável
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i=0;i<s.length;i++){ const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1>>>16), 2246822507) ^ Math.imul(h2 ^ (h2>>>13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2>>>16), 2246822507) ^ Math.imul(h1 ^ (h1>>>13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1>>>0)).toString(36);
+}
+function csatDetMotivo(s){ const m = csatNorm(String(s||'')).replace(/\s+/g,' '); return m || 'SEM MOTIVO'; }
+function csatDetValor(v){ return (typeof v === 'number') ? v.toFixed(5) : String(v==null?'':v).trim().toUpperCase(); }
+const CSAT_DET_COLS = ['MOTIVO','CSAT','O ATENDENTE FOI CORTEZ E GENTIL','A SOLUÇÃO DADA FOI SATISFATORIA'];
+function csatDetNota(v){ const n = parseFloat(v); return (isFinite(n) && n>=1 && n<=5) ? n : 0; }
+// Constrói os registros individuais de UMA linha (já validada como posto RG). Retorna null se inválida.
+function csatDetRegistro(row, posto, mesRef, ocorr){
+  const c = csatDetNota(row['CSAT']); if (!c) return null;
+  const base = [row['N DA INSTALACAO'], row['ATENDENTE'], row['DATA DA ABERTURA'], row['DATA DA RESPOSTA'], row['ENVIO DA PESQUISA'], posto].map(csatDetValor).join('|');
+  const n = ocorr[base] = (ocorr[base]||0) + 1;     // mesma chave repetida no arquivo mantém a contagem (como no consolidado)
+  const k = csatDetNota(row['O ATENDENTE FOI CORTEZ E GENTIL']), r = csatDetNota(row['A SOLUÇÃO DADA FOI SATISFATORIA']), m = csatDetMotivo(row['MOTIVO']);
+  return { mesRef, rec:{ i: csatHash(base) + (n>1 ? '#'+n : ''), p:posto, m, c, k, r, h: csatHash(`${c}|${k}|${r}|${m}`).slice(0,8) } };
+}
+// Mescla sem substituir: id novo entra; id igual com mesmo conteúdo é duplicata; id igual com conteúdo diferente é conflito (mantém o existente).
+async function csatDetGravar(porMes){
+  await initCsatDetalhe();
+  const existentes = new Map(csatDetAll.map(d => [d.mesRef, d]));
+  const st = { novas:0, duplicadas:0, conflitos:0, meses:0 }, ops = [];
+  [...porMes.keys()].sort().forEach(mes => {
+    const ex = existentes.get(mes), idx = new Map(((ex && ex.rows) || []).map(r => [r.i, r.h])), novas = [];
+    porMes.get(mes).forEach(rec => {
+      if (!idx.has(rec.i)){ novas.push(rec); idx.set(rec.i, rec.h); }
+      else if (idx.get(rec.i) === rec.h) st.duplicadas++; else st.conflitos++;
+    });
+    if (novas.length){ ops.push({ mes, rows:[...((ex && ex.rows) || []), ...novas] }); st.novas += novas.length; st.meses++; }
+  });
+  for (let i=0;i<ops.length;i+=400){
+    const b = db.batch();
+    ops.slice(i,i+400).forEach(o => b.set(db.collection(CSAT_DET_COL).doc(CSAT_DET_PREFIX+o.mes), { tipo:'detalhe', mesRef:o.mes, rows:o.rows, versao:1, atualizadoEm:new Date().toISOString() }));
+    await b.commit();
+  }
+  ops.forEach(o => { const novo = { tipo:'detalhe', mesRef:o.mes, rows:o.rows }; const j = csatDetAll.findIndex(d => d.mesRef===o.mes); if (j>=0) csatDetAll[j] = novo; else csatDetAll.push(novo); });
+  csatDetAll.sort((a,b)=>String(a.mesRef).localeCompare(String(b.mesRef))); _cacheMarca('csatdet');
+  return st;
+}
+
+// ── leitura para a Análise Executiva ──
+function aeDetRows(meses, posto, sup){
+  const supSet = aeSetSup(sup), ms = new Set(meses), alvo = posto ? aeCanon(posto) : '', out = [];
+  csatDetAll.forEach(d => { const m = aeMesRef(d.mesRef); if (!ms.has(m)) return;
+    d.rows.forEach(r => { const c = aeCanon(r.p); if (alvo && c !== alvo) return; if (supSet && !supSet.has(c)) return; out.push({ _mes:m, _canon:c, m:r.m, c:r.c, k:r.k, r:r.r }); }); });
+  return out;
+}
+function aeDetAgg(rows){
+  let neg=0, kS=0, kN=0, rS=0, rN=0, cS=0;
+  rows.forEach(r => { if (r.c<=4) neg++; cS += r.c; if (r.k>0){ kS += r.k; kN++; } if (r.r>0){ rS += r.r; rN++; } });
+  return { n:rows.length, neg, nota: rows.length ? cS/rows.length : null, cord: kN ? kS/kN : null, resol: rN ? rS/rN : null, kN, rN };
+}
+function aeEhDiversas(m){ return m === 'DIVERSAS'; }
+function aeServicos(rows){
+  const g = new Map(); rows.forEach(r => { const s = g.get(r.m) || { m:r.m, n:0, neg:0 }; s.n++; if (r.c<=4) s.neg++; g.set(r.m, s); });
+  return [...g.values()];
+}
+function aeRankServicos(rows){
+  return aeServicos(rows).filter(s => !aeEhDiversas(s.m) && s.neg>0)
+    .sort((a,b) => b.neg-a.neg || (b.neg/b.n)-(a.neg/a.n) || b.n-a.n || a.m.localeCompare(b.m));
+}
+// Serviço com mais avaliações negativas (exclui DIVERSAS); exige dados mínimos para não concluir em cima de ruído
+const AE_MIN_NEG_TOTAL = 3, AE_MIN_NEG_SERVICO = 2;
+function aePrincipalServico(rows){
+  const neg = rows.filter(r => r.c<=4).length; if (neg < AE_MIN_NEG_TOTAL) return { txt: rows.length ? 'Dados insuficientes' : 'Sem dados detalhados', s:null };
+  const top = aeRankServicos(rows)[0];
+  if (!top || top.neg < AE_MIN_NEG_SERVICO) return { txt:'Sem serviço predominante', s:null };
+  return { txt:`${top.m} (${top.neg})`, s:top };
+}
+
 // ══════════════════════════════════════════════════════
 
 // ══════════════════════════════════════════════════════
@@ -18192,17 +19019,22 @@ function posAtualizarBadge(dataStr){
 }
 
 function switchPosTab(tab){
+  const _eraExec = posTabAtiva==='exec';
   posTabAtiva = tab;
-  ['ranking','campanha','evolucao','canal'].forEach(t=>{
+  const _ms = document.getElementById('pos-mes-select'); if(_ms) _ms.style.display = tab==='exec' ? 'none' : '';
+  ['ranking','campanha','evolucao','canal','exec'].forEach(t=>{
     document.getElementById('pos-btn-'+t)?.classList.toggle('active',t===tab);
     const el=document.getElementById('pos-tab-'+t);
     if(el) el.style.display=t===tab?'':'none';
   });
+  if(tab==='exec'){ const k=document.getElementById('pos-kpis'); if(k) k.innerHTML=''; renderPOSExec(); return; }
+  if(_eraExec) renderPOS();
   if(tab==='evolucao') renderPOSEvolucao();
   else if(tab==='canal') renderPOSCanal();
 }
 
 function renderPOS(){
+  if(posTabAtiva==='exec'){ const k=document.getElementById('pos-kpis'); if(k) k.innerHTML=''; renderPOSExec(); return; }
   const dados = posAllResultados.filter(d=>d.mesRef===posMesSelecionado);
   renderPOSKPIs(dados);
   if(posTabAtiva==='ranking') renderPOSRanking(dados);
