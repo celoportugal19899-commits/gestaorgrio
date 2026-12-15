@@ -17973,23 +17973,21 @@ function aeCsatMontarDoc(){
     doc.blocos.push({ id:'servicos', tipo:'aviso', titulo:'Top 3 serviços ofensores', cor:AE_COR.navy,
       txt:`Sem pesquisas individuais (com o serviço) para este recorte: só há o consolidado.${mesesDetTxt?` Períodos com detalhe: ${mesesDetTxt}.`:' Nenhuma planilha com os campos detalhados foi importada ainda.'} Importe a planilha Base completa (com MOTIVO, CSAT e as colunas de Cordialidade e Resolutividade) na aba Importar.` });
   } else {
-    const pctNeg = x => aeC(aeFPct(x.neg/x.n), x.neg/x.n,'0.0%');
-    const linha = (rot, x, obs) => [rot, x.m, aeC(aeFInt(x.neg), x.neg,'#,##0', x.neg?AE_COR.verm:''), aeC(aeFInt(x.n), x.n,'#,##0'), pctNeg(x), obs];
-    const linhasSv = rankSv.slice(0,3).map((x,i) => linha(aeC(String(i+1), i+1, '0'), x, x.n<5 ? 'Amostra pequena (< 5 pesquisas)' : '—'));
-    if (dvs) linhasSv.push([ '—', 'DIVERSAS (serviço não especificado)', aeC(aeFInt(dvs.neg), dvs.neg,'#,##0', dvs.neg?AE_COR.verm:''), aeC(aeFInt(dvs.n), dvs.n,'#,##0'), pctNeg(dvs), 'Serviço não especificado — mostrado à parte, com o volume real' ]);
+    const qtd = x => aeC(aeFInt(x.neg), x.neg,'#,##0', x.neg?AE_COR.verm:'');
+    const linhasSv = rankSv.slice(0,3).map(x => [x.m, qtd(x)]);
+    if (dvs) linhasSv.push(['DIVERSAS (serviço não especificado)', qtd(dvs)]);
     const emp3 = rankSv.length>3 ? rankSv.filter((x,i) => i>=3 && x.neg===rankSv[2].neg).length : 0;
     // lista completa (todos os serviços com avaliações negativas + DIVERSAS), ordenável
-    const colsTodos = [{rot:'Serviço',al:'l'},{rot:'Avaliações negativas',al:'r',num:true},{rot:'Total de pesquisas',al:'r',num:true},{rot:'% negativo',al:'r',num:true},{rot:'Observação',al:'l'}];
+    const colsTodos = [{rot:'Serviço',al:'l'},{rot:'Avaliações negativas (CSAT 1 a 4)',al:'r',num:true}];
     const vistos = new Set(); const todosX = [...rankSv, ...(dvs?[dvs]:[])].filter(x => !vistos.has(x.m) && vistos.add(x.m));
-    const linhasTodos = todosX.map(x => [ aeNaoEspecifico(x.m) ? `${x.m} (serviço não especificado)` : x.m, aeC(aeFInt(x.neg), x.neg,'#,##0'), aeC(aeFInt(x.n), x.n,'#,##0'), pctNeg(x), x.n<5 ? 'Amostra pequena' : '—' ]);
+    const linhasTodos = todosX.map(x => [ aeNaoEspecifico(x.m) ? `${x.m} (serviço não especificado)` : x.m, qtd(x) ]);
     const chT = 'csat:todos';
-    doc.blocos.push({ id:'servicos', tipo:'tabela', titulo:'Top 3 serviços ofensores (pesquisas com CSAT de 1 a 4)', cor:AE_COR.navy,
-      colunas:[{rot:'#',al:'r'},{rot:'Serviço',al:'l'},{rot:'Avaliações negativas',al:'r'},{rot:'Total de pesquisas',al:'r'},{rot:'% negativo',al:'r'},{rot:'Observação',al:'l'}],
+    doc.blocos.push({ id:'servicos', tipo:'tabela', titulo:'Top 3 serviços ofensores (avaliações negativas, CSAT de 1 a 4)', cor:AE_COR.navy,
+      colunas:[{rot:'Serviço',al:'l'},{rot:'Avaliações negativas (CSAT 1 a 4)',al:'r'}],
       linhas:linhasSv, vazio:'Nenhum serviço específico com avaliações negativas no recorte.',
       todos:{ chave:chT, mod:'csat', rot:'Ver todos os serviços ofensores', colunas:colsTodos, linhas: aeOrdenarLinhas(chT, colsTodos, linhasTodos), nSv: todosX.length },
-      aviso:`Ranking por nº de pesquisas com CSAT de 1 a 4 (notas 1, 2, 3 e 4 pesam igual), agrupadas pelo serviço (MOTIVO) da base; sem exclusão por amostra pequena. Desempate: mais negativas, depois mais pesquisas totais, depois maior % negativo. `
-        + (emp3 ? `+${emp3} serviço(s) empatado(s) com ${rankSv[2].neg} avaliação(ões) negativa(s) além dos 3 exibidos — use "Ver todos os serviços ofensores". ` : '')
-        + `DIVERSAS é serviço não especificado: fica à parte, com o volume real. Base: ${aeFInt(det.length)} pesquisas individuais${cob!=null?` (${aeFPct(cob)} do consolidado nos meses com detalhe)`:''}.` });
+      aviso: (emp3 ? `+${emp3} serviço(s) empatado(s) com ${rankSv[2].neg} avaliação(ões) negativa(s) além dos 3 exibidos — veja "Ver todos os serviços ofensores". ` : '')
+        + `Em empate, aparece primeiro o serviço com mais pesquisas. DIVERSAS não especifica o serviço e fica à parte.` });
   }
 
   // 1.5 Postos / supervisões que merecem atenção
