@@ -17771,6 +17771,22 @@ let _aeCharts = {};
 let aeCsatSup = '';                       // '' | 'leonardo' | 'victor'
 let aePosEst = { ano:'', meses:[], sup:'', posto:'', iniciado:false };
 
+const aeOrd = {};   // chave -> {col, dir}  (ordenação clicável; painel, PNG e Excel seguem a mesma ordem)
+function aeOrdenarLinhas(chave, colunas, linhas){
+  const o = aeOrd[chave]; if (!o || !colunas[o.col]) return linhas;
+  const j = o.col, num = !!colunas[j].num, dir = o.dir;
+  const val = c => num ? ((c && typeof c==='object' && c.n!=null) ? c.n : null) : String(aeT(c));
+  return linhas.map((l,i)=>[l,i]).sort((A,B) => { const a = val(A[0][j]), b = val(B[0][j]);
+    if (a==null && b==null) return A[1]-B[1]; if (a==null) return 1; if (b==null) return -1;
+    const c = num ? a-b : a.localeCompare(b,'pt-BR'); return c ? c*dir : A[1]-B[1]; }).map(x=>x[0]);
+}
+function aeOrdemTxt(chave, colunas){ const o = aeOrd[chave]; return (o && colunas[o.col]) ? `Ordenado por ${colunas[o.col].rot} (${o.dir===1?'crescente':'decrescente'}).` : ''; }
+const aeAberto = {};
+function aeAlternar(mod, chave){ aeAberto[chave] = !aeAberto[chave]; if (mod==='csat') renderCsatExec(); else renderPOSExec(); }
+function aeOrdenar(mod, chave, j, num){
+  const o = aeOrd[chave]; aeOrd[chave] = (o && o.col===j) ? { col:j, dir:-o.dir } : { col:j, dir: num ? -1 : 1 };
+  if (mod==='csat') renderCsatExec(); else renderPOSExec();
+}
 function aeEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function aeC(t, n, nf, cor){ return { t:String(t), n:(n==null||!isFinite(n))?null:n, nf:nf||'', c:cor||'' }; }
 function aeT(c){ return (c && typeof c==='object') ? c.t : String(c==null?'':c); }
@@ -17903,8 +17919,6 @@ function aeCsatMontarDoc(){
         sub:`${aeFPct(aD.neg/aD.n)} de ${aeFInt(aD.n)} pesquisas detalhadas${cob!=null && cob<0.995 ? ' · cobertura '+aeFPct(cob) : ''}` }
     : { rot:'Avaliações negativas (CSAT 1 a 4)', c:aeC('Sem detalhe'), cor:AE_COR.cinza, indisp:true,
         sub:'Sem pesquisas individuais importadas para este recorte (apenas consolidado)' });
-  doc.kpis.push({ rot:'Detratores (qualificação)', c:aeC(aeFInt(ag.detr), ag.detr, '#,##0'), cor:AE_COR.ambar,
-    sub:`${aeFPct(ag.pesq>0?ag.detr/ag.pesq:null)} das pesquisas · critério da qualificação, não é nota 1–4` });
   doc.kpis.push({ rot:'TMA (tempo médio de atendimento)', c: tmaAtual!=null ? aeC(fmtTempo(tmaAtual), tmaAtual/86400, 'mm:ss') : aeC('Sem dados'), cor:AE_COR.cinza, indisp: tmaAtual==null,
     sub: tmaAtual!=null ? `Fonte: Indicadores${tmaAnt!=null ? ' · período anterior '+fmtTempo(tmaAnt)+' ('+((tmaAtual-tmaAnt)>=0?'+':'−')+Math.abs(Math.round(tmaAtual-tmaAnt))+' s)' : ' · sem período anterior'}` : 'Sem registros de Indicadores para os filtros' });
 
@@ -17959,12 +17973,23 @@ function aeCsatMontarDoc(){
     doc.blocos.push({ id:'servicos', tipo:'aviso', titulo:'Top 3 serviços ofensores', cor:AE_COR.navy,
       txt:`Sem pesquisas individuais (com o serviço) para este recorte: só há o consolidado.${mesesDetTxt?` Períodos com detalhe: ${mesesDetTxt}.`:' Nenhuma planilha com os campos detalhados foi importada ainda.'} Importe a planilha Base completa (com MOTIVO, CSAT e as colunas de Cordialidade e Resolutividade) na aba Importar.` });
   } else {
-    const linhasSv = rankSv.slice(0,3).map((x,i) => [aeC(String(i+1), i+1, '0'), x.m, aeC(aeFInt(x.neg), x.neg,'#,##0', AE_COR.verm), aeC(aeFInt(x.n), x.n,'#,##0'), aeC(aeFPct(x.neg/x.n), x.neg/x.n,'0.0%'), x.n<5 ? 'Amostra pequena (< 5 pesquisas)' : '—']);
-    if (dvs && dvs.neg>0) linhasSv.push(['—', 'DIVERSAS (serviço não identificado)', aeC(aeFInt(dvs.neg), dvs.neg,'#,##0'), aeC(aeFInt(dvs.n), dvs.n,'#,##0'), aeC(aeFPct(dvs.neg/dvs.n), dvs.neg/dvs.n,'0.0%'), 'Tratada à parte; fora do ranking']);
+    const pctNeg = x => aeC(aeFPct(x.neg/x.n), x.neg/x.n,'0.0%');
+    const linha = (rot, x, obs) => [rot, x.m, aeC(aeFInt(x.neg), x.neg,'#,##0', x.neg?AE_COR.verm:''), aeC(aeFInt(x.n), x.n,'#,##0'), pctNeg(x), obs];
+    const linhasSv = rankSv.slice(0,3).map((x,i) => linha(aeC(String(i+1), i+1, '0'), x, x.n<5 ? 'Amostra pequena (< 5 pesquisas)' : '—'));
+    if (dvs) linhasSv.push([ '—', 'DIVERSAS (serviço não especificado)', aeC(aeFInt(dvs.neg), dvs.neg,'#,##0', dvs.neg?AE_COR.verm:''), aeC(aeFInt(dvs.n), dvs.n,'#,##0'), pctNeg(dvs), 'Serviço não especificado — mostrado à parte, com o volume real' ]);
+    const emp3 = rankSv.length>3 ? rankSv.filter((x,i) => i>=3 && x.neg===rankSv[2].neg).length : 0;
+    // lista completa (todos os serviços com avaliações negativas + DIVERSAS), ordenável
+    const colsTodos = [{rot:'Serviço',al:'l'},{rot:'Avaliações negativas',al:'r',num:true},{rot:'Total de pesquisas',al:'r',num:true},{rot:'% negativo',al:'r',num:true},{rot:'Observação',al:'l'}];
+    const vistos = new Set(); const todosX = [...rankSv, ...(dvs?[dvs]:[])].filter(x => !vistos.has(x.m) && vistos.add(x.m));
+    const linhasTodos = todosX.map(x => [ aeNaoEspecifico(x.m) ? `${x.m} (serviço não especificado)` : x.m, aeC(aeFInt(x.neg), x.neg,'#,##0'), aeC(aeFInt(x.n), x.n,'#,##0'), pctNeg(x), x.n<5 ? 'Amostra pequena' : '—' ]);
+    const chT = 'csat:todos';
     doc.blocos.push({ id:'servicos', tipo:'tabela', titulo:'Top 3 serviços ofensores (pesquisas com CSAT de 1 a 4)', cor:AE_COR.navy,
       colunas:[{rot:'#',al:'r'},{rot:'Serviço',al:'l'},{rot:'Avaliações negativas',al:'r'},{rot:'Total de pesquisas',al:'r'},{rot:'% negativo',al:'r'},{rot:'Observação',al:'l'}],
       linhas:linhasSv, vazio:'Nenhum serviço específico com avaliações negativas no recorte.',
-      aviso:`Ranking por nº de pesquisas com CSAT de 1 a 4. DIVERSAS não identifica o serviço e fica fora do ranking. Base: ${aeFInt(det.length)} pesquisas individuais${cob!=null?` (${aeFPct(cob)} do consolidado nos meses com detalhe)`:''}.` });
+      todos:{ chave:chT, mod:'csat', rot:'Ver todos os serviços ofensores', colunas:colsTodos, linhas: aeOrdenarLinhas(chT, colsTodos, linhasTodos), nSv: todosX.length },
+      aviso:`Ranking por nº de pesquisas com CSAT de 1 a 4 (notas 1, 2, 3 e 4 pesam igual), agrupadas pelo serviço (MOTIVO) da base; sem exclusão por amostra pequena. Desempate: mais negativas, depois mais pesquisas totais, depois maior % negativo. `
+        + (emp3 ? `+${emp3} serviço(s) empatado(s) com ${rankSv[2].neg} avaliação(ões) negativa(s) além dos 3 exibidos — use "Ver todos os serviços ofensores". ` : '')
+        + `DIVERSAS é serviço não especificado: fica à parte, com o volume real. Base: ${aeFInt(det.length)} pesquisas individuais${cob!=null?` (${aeFPct(cob)} do consolidado nos meses com detalhe)`:''}.` });
   }
 
   // 1.5 Postos / supervisões que merecem atenção
@@ -17974,18 +17999,20 @@ function aeCsatMontarDoc(){
     const a = aeCsatAgg(gSup.get(s)), ps = postos.filter(p=>p.sup===s);
     const key = Object.keys(CSAT_SUPERVISORES).find(k=>CSAT_SUPERVISORES[k].nome===s);
     const t = key ? aeTmaSeg(meses, posto, key) : null;
-    const ps_ = aePrincipalServico(det.filter(r => (mapaSup.get(r._canon)||'—') === s));
+    const detS = det.filter(r => (mapaSup.get(r._canon)||'—') === s), ps_ = aePrincipalServico(detS), negS = detS.filter(r=>r.c<=4).length;
     linSup.push([s, aeC(aeF2(a.nota), a.nota,'0.00', a.nota<META?AE_COR.verm:''), aeC(aeFInt(a.pesq), a.pesq,'#,##0'), aeC(String(ps.length), ps.length,'0'),
-                 aeC(String(ps.filter(p=>p.nota!=null&&p.nota<META).length), ps.filter(p=>p.nota!=null&&p.nota<META).length,'0'), t!=null?aeC(fmtTempo(t), t/86400,'mm:ss'):'Sem dados', ps_.txt]);
+                 aeC(String(ps.filter(p=>p.nota!=null&&p.nota<META).length), ps.filter(p=>p.nota!=null&&p.nota<META).length,'0'), t!=null?aeC(fmtTempo(t), t/86400,'mm:ss'):'Sem dados', detS.length ? aeC(aeFInt(negS), negS,'#,##0') : 'Sem dados detalhados', ps_.txt + (ps_.aviso?` · ${ps_.aviso}`:'')]);
   });
   doc.blocos.push({ id:'sup', tipo:'tabela', titulo:'Supervisões', cor:AE_COR.navy,
-    colunas:[{rot:'Supervisão',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Postos',al:'r'},{rot:'Abaixo da meta',al:'r'},{rot:'TMA',al:'r'},{rot:'Serviço com mais avaliações negativas',al:'l'}], linhas:linSup });
-  const linPostos = abaixo.slice(0,12).map(p => [p.posto, p.sup, aeC(aeF2(p.nota), p.nota,'0.00', AE_COR.verm), aeC(aeFInt(p.pesq), p.pesq,'#,##0'), aeC(aeFInt(p.detr), p.detr,'#,##0'),
-      p.tma!=null?aeC(fmtTempo(p.tma), p.tma/86400,'mm:ss'):'Sem dados', aePrincipalServico(det.filter(r => r._canon===p.posto)).txt, p.amostraInsuf ? `Amostra insuficiente (< ${CSAT_AMOSTRA_MINIMA} pesquisas/mês)` : '—']);
+    colunas:[{rot:'Supervisão',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Postos',al:'r'},{rot:'Abaixo da meta',al:'r'},{rot:'TMA',al:'r'},{rot:'Avaliações negativas (1–4)',al:'r'},{rot:'Serviço(s) com mais avaliações negativas',al:'l'}], linhas:linSup,
+    aviso:'Avaliações negativas = pesquisas com CSAT de 1 a 4 dos postos da supervisão (base detalhada). Empates são mostrados; amostra pequena é só um aviso.' });
+  const linPostos = abaixo.slice(0,12).map(p => [p.posto, p.sup, aeC(aeF2(p.nota), p.nota,'0.00', AE_COR.verm), aeC(aeFInt(p.pesq), p.pesq,'#,##0'), (()=>{ const dp = det.filter(r => r._canon===p.posto), n = dp.filter(r=>r.c<=4).length; return dp.length ? aeC(aeFInt(n), n,'#,##0', n?AE_COR.verm:'') : 'Sem dados detalhados'; })(),
+      p.tma!=null?aeC(fmtTempo(p.tma), p.tma/86400,'mm:ss'):'Sem dados', aePrincipalServico(det.filter(r => r._canon===p.posto)).txt,
+      [ p.amostraInsuf ? `Amostra insuficiente (< ${CSAT_AMOSTRA_MINIMA} pesquisas/mês)` : '', aePrincipalServico(det.filter(r => r._canon===p.posto)).aviso ].filter(Boolean).join(' · ') || '—']);
   doc.blocos.push({ id:'postos', tipo:'tabela', titulo:'Postos que merecem atenção (abaixo da meta, menor nota primeiro)', cor:AE_COR.navy,
-    colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Detratores',al:'r'},{rot:'TMA',al:'r'},{rot:'Serviço com mais avaliações negativas',al:'l'},{rot:'Observação',al:'l'}], linhas:linPostos,
+    colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'CSAT',al:'r'},{rot:'Pesquisas',al:'r'},{rot:'Avaliações negativas (1–4)',al:'r'},{rot:'TMA',al:'r'},{rot:'Serviço(s) com mais avaliações negativas',al:'l'},{rot:'Observação',al:'l'}], linhas:linPostos,
     vazio:'Nenhum posto abaixo da meta no período.',
-    aviso: (abaixo.length>12 ? `Exibindo os 12 menores de ${abaixo.length} postos abaixo da meta. ` : '') + `Serviço com mais avaliações negativas só é indicado com pelo menos ${AE_MIN_NEG_TOTAL} avaliações negativas no posto e ${AE_MIN_NEG_SERVICO} no serviço (DIVERSAS não conta). TMA exibido apenas como informação operacional.` });
+    aviso: (abaixo.length>12 ? `Exibindo os 12 menores de ${abaixo.length} postos abaixo da meta. ` : '') + `Avaliações negativas = pesquisas com CSAT de 1 a 4 na base detalhada; "Sem avaliações negativas" = nenhuma nota 1–4; "Serviço não identificado" = negativa sem serviço específico (DIVERSAS/sem MOTIVO); "Sem dados detalhados" = sem pesquisa individual importada para o posto. Empates aparecem juntos. TMA exibido apenas como informação operacional.` });
 
   // 1.6 Diagnóstico (até 3)
   const diag = [];
@@ -18005,7 +18032,7 @@ function aeCsatMontarDoc(){
     const partes = [];
     if (aD.n>0){
       const top = rankSv[0];
-      partes.push(top ? `Das ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4) nas pesquisas detalhadas, o serviço com mais ocorrências é ${top.m} (${top.neg}; ${aeFPct(top.neg/top.n)} das suas pesquisas)${dvs && dvs.neg>top.neg ? `, e DIVERSAS (${dvs.neg}), que não identifica o serviço, está à parte` : ''}.` : `Foram ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4), sem serviço específico predominante.`);
+      partes.push(top ? (()=>{ const emp = rankSv.filter(x=>x.neg===top.neg); return `Das ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4) nas pesquisas detalhadas, ${emp.length>1?`${emp.length} serviços empatam com ${top.neg} cada (${aeLista(emp.slice(0,3).map(x=>x.m))}${emp.length>3?' e outros':''})`:`o serviço com mais ocorrências é ${top.m} (${top.neg}; ${aeFPct(top.neg/top.n)} das suas pesquisas)`}${dvs && dvs.neg>=top.neg ? `; DIVERSAS (${dvs.neg} de ${dvs.n}), serviço não especificado, está à parte` : ''}.`; })() : `Foram ${aeFInt(aD.neg)} avaliações negativas (CSAT 1 a 4), sem serviço específico predominante.`);
     }
     const crit = []; if (cordAtual!=null) crit.push(['Cordialidade', cordAtual]); if (resAtual!=null) crit.push(['Resolutividade', resAtual]);
     if (crit.length>1){ crit.sort((a,b)=>a[1]-b[1]); partes.push(`${crit[0][0]} (${aeF2(crit[0][1])}) está abaixo de ${crit[1][0]} (${aeF2(crit[1][1])}).`); }
@@ -18017,11 +18044,11 @@ function aeCsatMontarDoc(){
 
   // 1.7 Direcionamentos operacionais (até 3)
   const dir = [];
-  if (abaixo.length) dir.push(`Priorizar o acompanhamento dos postos ${aeLista(abaixo.slice(0,3).map(p=>p.posto))}: revisar os comentários dos detratores e definir ação corretiva.`);
+  if (abaixo.length) dir.push(`Priorizar o acompanhamento dos postos ${aeLista(abaixo.slice(0,3).map(p=>p.posto))}: revisar as avaliações negativas (CSAT 1 a 4) e definir ação corretiva.`);
   const insufL = postos.filter(p=>p.amostraInsuf);
   if (insufL.length) dir.push(`Ampliar a coleta de pesquisas em ${aeLista(insufL.slice(0,3).map(p=>p.posto))}${insufL.length>3?' e outros':''} antes de concluir sobre o desempenho (amostra abaixo de ${CSAT_AMOSTRA_MINIMA} por mês).`);
   const dirServ = [], dirCrit = [];
-  if (rankSv[0] && rankSv[0].neg>=AE_MIN_NEG_SERVICO) dirServ.push(`Revisar o procedimento e a orientação ao cliente no serviço ${rankSv[0].m}${rankSv[1]&&rankSv[1].neg>=AE_MIN_NEG_SERVICO?` e em ${rankSv[1].m}`:''}, que concentram as avaliações negativas (CSAT 1 a 4).`);
+  if (rankSv[0]){ const emp = rankSv.filter(x=>x.neg===rankSv[0].neg); dirServ.push(emp.length>1 ? `Analisar os comentários das avaliações negativas (CSAT 1 a 4) em ${aeLista(emp.slice(0,3).map(x=>x.m))}${emp.length>3?' e demais serviços empatados':''} para identificar padrão antes de ajustar o procedimento.` : `Revisar o procedimento e a orientação ao cliente no serviço ${rankSv[0].m}, que concentra as avaliações negativas (CSAT 1 a 4).`); }
   { const cands = []; if (cordAtual!=null) cands.push(['Cordialidade', cordAtual, cordAnt]); if (resAtual!=null) cands.push(['Resolutividade', resAtual, resAnt]);
     cands.sort((a,b)=>a[1]-b[1]); const w = cands[0];
     if (w && ((w[2]!=null && w[1]<w[2]) || (ag.nota!=null && w[1]<ag.nota) || (cands.length>1 && cands[1][1]-w[1]>=0.05)))
@@ -18036,7 +18063,7 @@ function aeCsatMontarDoc(){
   doc.notas.push(csatDetAll.length
     ? `Dados detalhados: ${mesesDetTxt}. No período selecionado: ${mesesComDet.length} de ${meses.length} mês(es) com detalhe${mesesSemDet.length?` (apenas consolidado em: ${aeMesesTxt(mesesSemDet)})`:''}${cob!=null?`; cobertura ${aeFPct(cob)} das pesquisas consolidadas nesses meses`:''}. Avaliação negativa = pesquisa com CSAT de 1 a 4 (coluna CSAT; não é a QUALIFICAÇÃO nem a satisfação do atendimento).`
     : 'Dados detalhados: nenhuma pesquisa individual importada — indicadores de Resolutividade, avaliações CSAT 1 a 4 e serviços ofensores aguardam a importação da planilha Base.');
-  doc.notas.push('CSAT geral ponderado pelo nº de pesquisas. Detratores seguem a qualificação da pesquisa e não equivalem às notas 1–4. Período anterior equivalente = mesma quantidade de meses imediatamente anteriores ao primeiro mês selecionado.');
+  doc.notas.push('CSAT geral ponderado pelo nº de pesquisas. Avaliação negativa = CSAT de 1 a 4. Período anterior equivalente = mesma quantidade de meses imediatamente anteriores ao primeiro mês selecionado.');
   return doc;
 }
 
@@ -18078,41 +18105,56 @@ function aePosMontarDoc(){
   const docs = aePosDocsFiltrados(mesesCom, posto, sup);
   const ag = aePosAgg(docs);
   const ant = aeMesesAnteriores(mesesCom).filter(m => aePosRegistrosMes(m).length>0);
-  const agAnt = ant.length ? aePosAgg(aePosDocsFiltrados(ant, posto, sup)) : null;
 
   // universo esperado (postos ativos em ao menos um dos meses com dados), respeitando filtros
   const universo = TODOS_POSTOS_RG.map(aeCanon).filter(c => (!alvo || c===alvo) && (!supSet || supSet.has(c)) && mesesCom.some(m => aePostoAtivoNoMes(c, m)));
   const semMov = universo.filter(c => !ag.mov.has(c));
   const comMov = [...ag.mov].sort();
-  const dV = (agAnt && agAnt.valor>0) ? (ag.valor-agAnt.valor)/agAnt.valor : null;
-  const dQ = (agAnt && agAnt.qtd>0) ? (ag.qtd-agAnt.qtd)/agAnt.qtd : null;
-  const antTxt = ant.length ? aeMesesTxt(ant) : '';
+  // comparativo: só entre períodos FECHADOS (a base POS é mensal; não há dados diários para comparar "mesmos dias" de um mês aberto)
+  const hoje = window.__aeHoje ? new Date(window.__aeHoje) : new Date();
+  const mesAtual = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}`;
+  const fechados = mesesCom.filter(m => m < mesAtual), abertos = mesesCom.filter(m => m >= mesAtual);
+  let agCur = null, agAnt = null, antC = [];
+  if (fechados.length){
+    agCur = abertos.length ? aePosAgg(aePosDocsFiltrados(fechados, posto, sup)) : ag;
+    const prev = aeMesesAnteriores(fechados); antC = prev.every(m => aePosRegistrosMes(m).length>0) ? prev : [];
+    agAnt = antC.length ? aePosAgg(aePosDocsFiltrados(antC, posto, sup)) : null;
+  }
+  const dV = (agAnt && agAnt.valor>0) ? (agCur.valor-agAnt.valor)/agAnt.valor : null;
+  const dQ = (agAnt && agAnt.qtd>0) ? (agCur.qtd-agAnt.qtd)/agAnt.qtd : null;
+  const antTxt = antC.length ? aeMesesTxt(antC) : '';
+  const MSG_ABERTO = 'Período em andamento — comparativo disponível após fechamento';
+  const subCmp = (txt) => abertos.length ? `${txt} · meses fechados (${aeMesesTxt(fechados)}); mês em andamento (${aeMesesTxt(abertos)}) fora da comparação` : txt;
 
   // por posto
   const porPosto = new Map();
   docs.forEach(d => { const p = porPosto.get(d._canon) || { valor:0, qtd:0, meses:new Set() }; p.valor += d.valor||0; p.qtd += d.qtd||0; if((d.qtd||0)>0||(d.valor||0)>0) p.meses.add(d._mes); porPosto.set(d._canon, p); });
-  // transações por 100 senhas — somente com correspondência completa nos Indicadores
+  // transações por 100 senhas = Σ transações ÷ Σ senhas atendidas × 100, somando antes de dividir,
+  // apenas nos pares posto/mês que têm lançamento POS E senhas nos Indicadores (períodos comparáveis; sem senhas ≠ zero)
   const senhasIdx = new Map();
-  if (indicadoresCarregados) indFiltrarEscopo(allIndicadores, true).forEach(d => { const k = aeCanon(d.postoNome)+'|'+aeMesRef(d.mesRef); const s = aeNum(d.senhasAtendidas); if (s>0) senhasIdx.set(k, (senhasIdx.get(k)||0)+s); });
-  const por100 = new Map(); let comPar = 0;
-  comMov.forEach(c => {
-    const ms = [...porPosto.get(c).meses]; let q=0, s=0, ok=ms.length>0;
-    docs.filter(d=>d._canon===c).forEach(d => { const k = c+'|'+d._mes; if(!senhasIdx.has(k)) ok=false; else { q += d.qtd||0; s += senhasIdx.get(k); } });
-    if (ok && s>0){ por100.set(c, q/s*100); comPar++; }
-  });
-  const matchCompleto = comMov.length>0 && comPar===comMov.length;
-  let redeQ=0, redeS=0; if (matchCompleto){ docs.forEach(d => { redeQ += d.qtd||0; redeS += senhasIdx.get(d._canon+'|'+d._mes)||0; }); }
+  if (indicadoresCarregados) indFiltrarEscopo(allIndicadores, true).forEach(d => { const k = aeCanon(d.postoNome)+'|'+aeMesRef(d.mesRef); const sn = aeNum(d.senhasAtendidas); if (sn>0) senhasIdx.set(k, (senhasIdx.get(k)||0)+sn); });
+  const por100 = new Map(), acc100 = new Map(); let pares = 0, redeQ = 0, redeS = 0; const semSenha = new Set();
+  docs.forEach(d => { const sn = senhasIdx.get(d._canon+'|'+d._mes);
+    if (sn>0){ pares++; redeQ += d.qtd||0; redeS += sn; const a = acc100.get(d._canon) || { q:0, s:0 }; a.q += d.qtd||0; a.s += sn; acc100.set(d._canon, a); }
+    else semSenha.add(d._canon); });
+  acc100.forEach((a,c) => por100.set(c, a.q/a.s*100));
+  const disp100 = redeS>0, cob100 = docs.length ? pares/docs.length : null;
 
   // 2.1 KPIs
   doc.kpis.push({ rot:'Transações', c:aeC(aeFInt(ag.qtd), ag.qtd,'#,##0'), cor:AE_COR.azul, sub:`${mesesCom.length} mês(es) com dados` });
   doc.kpis.push({ rot:'Valor total', c:aeC(aeFBRL(ag.valor), ag.valor,'"R$" #,##0'), cor:AE_COR.verde, sub:`Ticket médio ${ag.qtd>0?aeFBRL(ag.valor/ag.qtd):'—'}` });
   doc.kpis.push({ rot:'Postos com movimento', c:aeC(String(comMov.length), comMov.length,'0'), cor:AE_COR.azul, sub:`de ${universo.length} posto(s) esperado(s)` });
   doc.kpis.push({ rot:'Postos sem movimento', c:aeC(String(semMov.length), semMov.length,'0'), cor: semMov.length?AE_COR.ambar:AE_COR.verde, sub:'Sem movimento registrado no período — ausência de registro não é lançamento zerado' });
-  doc.kpis.push({ rot:'Valor vs período anterior', c: dV!=null ? aeC(aeFPctSin(dV), dV,'+0.0%;-0.0%;0.0%') : aeC('Sem base'), cor: dV==null?AE_COR.cinza:(dV>=0?AE_COR.verde:AE_COR.verm), indisp:dV==null,
-    sub: agAnt ? `${antTxt}: ${aeFBRL(agAnt.valor)}` : 'Sem dados do período anterior equivalente' });
-  doc.kpis.push({ rot:'Transações vs período anterior', c: dQ!=null ? aeC(aeFPctSin(dQ), dQ,'+0.0%;-0.0%;0.0%') : aeC('Sem base'), cor: dQ==null?AE_COR.cinza:(dQ>=0?AE_COR.verde:AE_COR.verm), indisp:dQ==null,
-    sub: agAnt ? `${antTxt}: ${aeFInt(agAnt.qtd)} transações` : 'Sem dados do período anterior equivalente' });
-  if (matchCompleto) doc.kpis.push({ rot:'Transações por 100 senhas', c:aeC(aeF2(redeQ/redeS*100), redeQ/redeS*100,'0.00'), cor:AE_COR.cinza, sub:'Cruzamento com Indicadores (mesmos postos e meses) — complementar' });
+  const cardCmp = (rot, d, linhaAnt) => !fechados.length
+    ? { rot, c:aeC('Em andamento'), cor:AE_COR.cinza, indisp:true, sub:MSG_ABERTO }
+    : { rot, c: d!=null ? aeC(aeFPctSin(d), d,'+0.0%;-0.0%;0.0%') : aeC('Sem base'), cor: d==null?AE_COR.cinza:(d>=0?AE_COR.verde:AE_COR.verm), indisp:d==null,
+        sub: agAnt ? subCmp(`${antTxt}: ${linhaAnt}`) : subCmp('Sem dados fechados do período anterior equivalente') };
+  doc.kpis.push(cardCmp('Valor vs período anterior', dV, agAnt ? aeFBRL(agAnt.valor) : ''));
+  doc.kpis.push(cardCmp('Transações vs período anterior', dQ, agAnt ? aeFInt(agAnt.qtd)+' transações' : ''));
+  doc.kpis.push(disp100
+    ? { rot:'Transações por 100 senhas', c:aeC(aeF2(redeQ/redeS*100), redeQ/redeS*100,'0.00'), cor:AE_COR.cinza,
+        sub:`${aeFInt(redeQ)} transações ÷ ${aeFInt(redeS)} senhas atendidas · ${pares} de ${docs.length} lançamentos posto/mês com senhas (${aeFPct(cob100)})` }
+    : { rot:'Transações por 100 senhas', c:aeC('Sem senhas'), cor:AE_COR.cinza, indisp:true, sub:'Os Indicadores não têm senhas atendidas para os postos/meses do recorte' });
 
   // 2.2 Evolução mensal
   const labels=[], vals=[], linhas=[];
@@ -18128,14 +18170,25 @@ function aePosMontarDoc(){
 
   // 2.3 Ranking
   const rank = comMov.map(c => { const p = porPosto.get(c); return { posto:c, sup:mapaSup.get(c)||'—', valor:p.valor, qtd:p.qtd }; }).sort((a,b)=>b.valor-a.valor || b.qtd-a.qtd);
-  const colsRank = [{rot:'#',al:'r'},{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Valor',al:'r'},{rot:'Transações',al:'r'},{rot:'Ticket médio',al:'r'},{rot:'% do valor',al:'r'}];
-  if (matchCompleto) colsRank.push({rot:'Trans./100 senhas',al:'r'});
+  const regs = new Map(); docs.forEach(d => { const r = regs.get(d._canon) || { valor:0, qtd:0, meses:new Set() }; r.valor += d.valor||0; r.qtd += d.qtd||0; r.meses.add(d._mes); regs.set(d._canon, r); });
+  const todosPostos = [...new Set([...universo, ...comMov])];
+  const linhasRank = todosPostos.map(c => { const r = regs.get(c); return { posto:c, sup:mapaSup.get(c)||'—', tem:!!r, valor:r?r.valor:null, qtd:r?r.qtd:null, nm:r?r.meses.size:0 }; })
+    .sort((a,b) => (b.tem-a.tem) || ((b.valor||0)-(a.valor||0)) || ((b.qtd||0)-(a.qtd||0)) || a.posto.localeCompare(b.posto,'pt-BR'));
+  const colsRank = [{rot:'#',al:'r',num:true},{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Valor',al:'r',num:true},{rot:'Transações',al:'r',num:true},{rot:'Ticket médio',al:'r',num:true},{rot:'% do valor',al:'r',num:true}];
+  if (disp100) colsRank.push({rot:'Trans./100 senhas',al:'r',num:true});
+  if (mesesCom.length>1) colsRank.push({rot:'Meses com registro',al:'r',num:true});
+  const rowsRank = linhasRank.map((r,i) => { const row = [ r.tem ? aeC(String(i+1), i+1,'0') : aeC('—'), r.posto, r.sup,
+      r.tem ? aeC(aeFBRL(r.valor), r.valor,'"R$" #,##0') : aeC('Sem registro'), r.tem ? aeC(aeFInt(r.qtd), r.qtd,'#,##0') : aeC('Sem registro'),
+      r.tem && r.qtd>0 ? aeC(aeFBRL(r.valor/r.qtd), r.valor/r.qtd,'"R$" #,##0') : aeC('—'), r.tem && ag.valor>0 ? aeC(aeFPct(r.valor/ag.valor), r.valor/ag.valor,'0.0%') : aeC('—')];
+    if (disp100) row.push(por100.has(r.posto) ? aeC(aeF2(por100.get(r.posto)), por100.get(r.posto),'0.00') : aeC('—'));
+    if (mesesCom.length>1) row.push(aeC(`${r.nm} de ${mesesCom.length}`, r.nm, '0'));
+    return row; });
+  const chRank = 'pos:ranking';
   doc.blocos.push({ id:'ranking', tipo:'tabela', titulo:'Ranking de postos por valor negociado', cor:AE_COR.navy, colunas:colsRank,
-    linhas: rank.map((r,i) => { const row = [aeC(String(i+1), i+1,'0'), r.posto, r.sup, aeC(aeFBRL(r.valor), r.valor,'"R$" #,##0'), aeC(aeFInt(r.qtd), r.qtd,'#,##0'),
-        r.qtd>0 ? aeC(aeFBRL(r.valor/r.qtd), r.valor/r.qtd,'"R$" #,##0') : '—', ag.valor>0 ? aeC(aeFPct(r.valor/ag.valor), r.valor/ag.valor,'0.0%') : '—'];
-      if (matchCompleto) row.push(por100.has(r.posto) ? aeC(aeF2(por100.get(r.posto)), por100.get(r.posto),'0.00') : '—'); return row; }),
-    vazio:'Nenhum posto com movimento no período.',
-    aviso: matchCompleto ? '' : 'Transações por 100 senhas não exibidas: não há correspondência completa com os Indicadores (mesmos postos e meses).' });
+    ordenavel:{ mod:'pos', chave:chRank }, linhas: aeOrdenarLinhas(chRank, colsRank, rowsRank), vazio:'Nenhum posto no recorte selecionado.',
+    aviso: `Todos os postos do recorte: "Sem registro" = não há lançamento importado (não é R$ 0); "R$ 0" = lançamento registrado com valor zero. # = posição por valor negociado. `
+      + (disp100 ? `Trans./100 senhas = Σ transações ÷ Σ senhas atendidas × 100, somados antes de dividir, só nos postos/meses com lançamento POS e senhas nos Indicadores (cobertura ${aeFPct(cob100)}${semSenha.size?`; sem senhas: ${aeLista([...semSenha].sort().slice(0,4))}${semSenha.size>4?' e outros':''}`:''}). ` : 'Trans./100 senhas indisponível: sem senhas atendidas nos Indicadores para este recorte. ')
+      + aeOrdemTxt(chRank, colsRank) });
   const menor = [...rank].sort((a,b)=>a.qtd-b.qtd || a.valor-b.valor).slice(0,5);
   doc.blocos.push({ id:'menoruso', tipo:'tabela', titulo:'Menor uso (postos com movimento)', cor:AE_COR.navy,
     colunas:[{rot:'Posto',al:'l'},{rot:'Supervisor',al:'l'},{rot:'Transações',al:'r'},{rot:'Valor',al:'r'}],
@@ -18148,7 +18201,7 @@ function aePosMontarDoc(){
 
   // 2.4 Diagnóstico
   const diag = [];
-  diag.push(`${aeFBRL(ag.valor)} negociados em ${aeFInt(ag.qtd)} transações por ${comMov.length} posto(s) com movimento.` + (dV!=null ? ` Em relação ao período anterior equivalente (${antTxt}), o valor ${dV>=0?'subiu':'caiu'} ${aeFPct(Math.abs(dV))}${dQ!=null?` e as transações ${dQ>=0?'subiram':'caíram'} ${aeFPct(Math.abs(dQ))}`:''}.` : ' Não há período anterior equivalente com dados para comparação.'));
+  diag.push(`${aeFBRL(ag.valor)} negociados em ${aeFInt(ag.qtd)} transações por ${comMov.length} posto(s) com movimento.` + (dV!=null ? ` Em relação ao período anterior equivalente fechado (${antTxt}), o valor ${dV>=0?'subiu':'caiu'} ${aeFPct(Math.abs(dV))}${dQ!=null?` e as transações ${dQ>=0?'subiram':'caíram'} ${aeFPct(Math.abs(dQ))}`:''}${abertos.length?`; o mês em andamento (${aeMesesTxt(abertos)}) ficou fora da comparação`:''}.` : (!fechados.length ? ` ${MSG_ABERTO}.` : ' Não há período anterior equivalente fechado com dados para comparação.')));
   if (rank.length>=4){ const top3 = rank.slice(0,3), sh = ag.valor>0 ? top3.reduce((s,r)=>s+r.valor,0)/ag.valor : null;
     diag.push(`Os 3 postos de maior valor (${aeLista(top3.map(r=>r.posto))}) concentram ${aeFPct(sh)} do total negociado.`); }
   diag.push(semMov.length ? `${semMov.length} de ${universo.length} posto(s) sem movimento registrado no período: ${aeLista(semMov.slice(0,4))}${semMov.length>4?' e outros':''}.` : `Todos os ${universo.length} postos esperados tiveram movimento registrado no período.`);
@@ -18159,15 +18212,16 @@ function aePosMontarDoc(){
   if (semMov.length) dir.push(`Confirmar com ${aeLista(semMov.slice(0,3))}${semMov.length>3?' e demais':''} se há máquina em uso e se o movimento foi importado, antes de qualquer cobrança.`);
   if (menor.length && rank.length>=5) dir.push(`Acompanhar a adoção da máquina nos postos de menor uso (${aeLista(menor.slice(0,3).map(r=>r.posto))}) e orientar a oferta do pagamento por cartão no atendimento.`);
   if (agAnt && dV!=null && dV<0){
-    const antDocs = aePosDocsFiltrados(ant, posto, sup), pa = new Map(); antDocs.forEach(d => pa.set(d._canon, (pa.get(d._canon)||0)+(d.valor||0)));
-    const quedas = rank.map(r => ({ posto:r.posto, d:r.valor-(pa.get(r.posto)||0) })).filter(x => (pa.get(x.posto)||0)>0 && x.d<0).sort((a,b)=>a.d-b.d).slice(0,3);
+    const antDocs = aePosDocsFiltrados(antC, posto, sup), pa = new Map(); antDocs.forEach(d => pa.set(d._canon, (pa.get(d._canon)||0)+(d.valor||0)));
+    const curF = aePosDocsFiltrados(fechados, posto, sup), pc = new Map(); curF.forEach(d => pc.set(d._canon, (pc.get(d._canon)||0)+(d.valor||0)));
+    const quedas = rank.map(r => ({ posto:r.posto, d:(pc.get(r.posto)||0)-(pa.get(r.posto)||0) })).filter(x => (pa.get(x.posto)||0)>0 && x.d<0).sort((a,b)=>a.d-b.d).slice(0,3);
     if (quedas.length) dir.push(`Investigar a queda de valor frente ao período anterior em ${aeLista(quedas.map(q=>`${q.posto} (${aeFBRL(q.d)})`))}.`);
   }
   if (!dir.length) dir.push('Manter o acompanhamento mensal e replicar as práticas dos postos de maior valor nos demais.');
   doc.blocos.push({ id:'dir', tipo:'texto', titulo:'Direcionamentos operacionais', cor:AE_COR.ouro, itens: dir.slice(0,3).map((t,i)=>({ tit:`${i+1}`, txt:t })) });
 
   doc.notas.push('Fonte: resultados POS importados (valor e transações por posto/mês). Postos "esperados": rede oficial no mês (Parque Mambucaba a partir de 11/2026; Guarus até 11/2026).');
-  doc.notas.push('Período anterior equivalente = mesma quantidade de meses imediatamente anteriores ao primeiro mês selecionado, considerando só meses com dados importados. Atribuição de supervisor: a mesma do restante do sistema.');
+  doc.notas.push('Comparativo: só entre períodos fechados — mesma quantidade de meses imediatamente anteriores ao primeiro mês fechado selecionado, todos com dados importados. A base POS é mensal (sem dados diários), por isso um mês em andamento não é comparado com um mês completo. Os valores absolutos de transações e valor sempre incluem todos os meses selecionados. Atribuição de supervisor: a mesma do restante do sistema.');
   return doc;
 }
 
@@ -18200,9 +18254,17 @@ function aeHtmlDoc(doc, pfx){
       if (!b.linhas.length) h += `<div style="font-size:12px;color:var(--text3);padding:6px 0">${aeEsc(b.vazio||'Sem dados.')}</div>`;
       else {
         h += `<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr>`+
-          b.colunas.map(c=>`<th style="padding:6px 10px;text-align:${c.al==='r'?'right':'left'};color:var(--text3);font-size:10.5px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap">${aeEsc(c.rot)}</th>`).join('')+`</tr></thead><tbody>`+
+          b.colunas.map((c,j)=>{ const o = b.ordenavel ? aeOrd[b.ordenavel.chave] : null, ativo = o && o.col===j;
+            const seta = b.ordenavel ? `<span style="opacity:${ativo?1:.35};margin-left:3px">${ativo?(o.dir===1?'▲':'▼'):'⇅'}</span>` : '';
+            return `<th ${b.ordenavel?`onclick="aeOrdenar('${b.ordenavel.mod}','${b.ordenavel.chave}',${j},${c.num?'true':'false'})" title="Clique para ordenar"`:''} style="padding:6px 10px;text-align:${c.al==='r'?'right':'left'};color:${ativo?'var(--text1)':'var(--text3)'};font-size:10.5px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap;${b.ordenavel?'cursor:pointer;user-select:none':''}">${aeEsc(c.rot)}${seta}</th>`; }).join('')+`</tr></thead><tbody>`+
           b.linhas.map(l=>`<tr style="border-bottom:1px solid var(--border)">`+l.map((c,j)=>aeHtmlCelula(c,b.colunas[j].al)).join('')+`</tr>`).join('')+`</tbody></table></div>`;
       }
+      if (b.todos){ const aberto = !!aeAberto[b.todos.chave];
+        h += `<div style="margin-top:8px"><button class="btn btn-ghost" style="font-size:11px;padding:3px 10px" onclick="aeAlternar('${b.todos.mod}','${b.todos.chave}')">${aberto?'Ocultar':aeEsc(b.todos.rot)} (${b.todos.nSv})</button></div>`;
+        if (aberto) h += `<div style="overflow-x:auto;margin-top:8px"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr>`+
+          b.todos.colunas.map((c,j)=>{ const o = aeOrd[b.todos.chave], ativo = o && o.col===j;
+            return `<th onclick="aeOrdenar('${b.todos.mod}','${b.todos.chave}',${j},${c.num?'true':'false'})" title="Clique para ordenar" style="padding:6px 10px;text-align:${c.al==='r'?'right':'left'};color:${ativo?'var(--text1)':'var(--text3)'};font-size:10.5px;text-transform:uppercase;border-bottom:1px solid var(--border);white-space:nowrap;cursor:pointer;user-select:none">${aeEsc(c.rot)}<span style="opacity:${ativo?1:.35};margin-left:3px">${ativo?(o.dir===1?'▲':'▼'):'⇅'}</span></th>`; }).join('')+`</tr></thead><tbody>`+
+          b.todos.linhas.map(l=>`<tr style="border-bottom:1px solid var(--border)">`+l.map((c,j)=>aeHtmlCelula(c,b.todos.colunas[j].al)).join('')+`</tr>`).join('')+`</tbody></table></div>`; }
       if (b.destaqueTxt) h += `<div style="font-size:12px;color:var(--text1);margin-top:8px;font-weight:600">${aeEsc(b.destaqueTxt)}</div>`;
       if (b.aviso) h += `<div style="font-size:11px;color:var(--text3);margin-top:8px;line-height:1.45">${aeEsc(b.aviso)}</div>`;
     } else if (b.tipo==='aviso'){
@@ -18380,6 +18442,13 @@ async function aeDocExcel(doc){
     });
     doc.notas.forEach(n => { merge(r, n, null, '#555555', false, 10, altTxt(n)); r++; });
   }
+  doc.blocos.filter(b => b.todos).forEach(b => {
+    const w2 = wb.addWorksheet('Serviços ofensores', { views:[{ showGridLines:false }] });
+    b.todos.colunas.forEach((c,j) => { w2.getColumn(j+1).width = j===0 ? 44 : 20; const cel = w2.getCell(1,j+1); cel.value = c.rot; cel.font = { bold:true, color:{argb:'FFFFFFFF'} }; cel.fill = { type:'pattern', pattern:'solid', fgColor:{argb:argb(b.cor)} }; });
+    b.todos.linhas.forEach((l,i) => l.forEach((c,j) => { const cel = w2.getCell(i+2,j+1); const o = (c && typeof c==='object') ? c : { t:String(c) };
+      cel.value = (o.n!=null) ? o.n : o.t; if (o.nf && o.n!=null) cel.numFmt = o.nf; if (b.todos.colunas[j].al==='r') cel.alignment = { horizontal:'right' }; }));
+    w2.autoFilter = { from:{row:1,column:1}, to:{row:1,column:b.todos.colunas.length} };
+  });
   const buf = await wb.xlsx.writeBuffer();
   return new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
@@ -18530,17 +18599,27 @@ function aeServicos(rows){
   const g = new Map(); rows.forEach(r => { const s = g.get(r.m) || { m:r.m, n:0, neg:0 }; s.n++; if (r.c<=4) s.neg++; g.set(r.m, s); });
   return [...g.values()];
 }
+function aeNaoEspecifico(m){ return aeEhDiversas(m) || m==='SEM MOTIVO'; }
+// Ranking de serviços específicos: todas as pesquisas CSAT 1–4 pesam igual; sem limite mínimo.
+// Desempate: mais negativas → mais pesquisas totais → maior % negativo → nome.
+function aeCmpServ(a,b){ return b.neg-a.neg || b.n-a.n || (b.neg/b.n)-(a.neg/a.n) || a.m.localeCompare(b.m,'pt-BR'); }
 function aeRankServicos(rows){
-  return aeServicos(rows).filter(s => !aeEhDiversas(s.m) && s.neg>0)
-    .sort((a,b) => b.neg-a.neg || (b.neg/b.n)-(a.neg/a.n) || b.n-a.n || a.m.localeCompare(b.m));
+  return aeServicos(rows).filter(s => !aeNaoEspecifico(s.m) && s.neg>0).sort(aeCmpServ);
 }
-// Serviço com mais avaliações negativas (exclui DIVERSAS); exige dados mínimos para não concluir em cima de ruído
-const AE_MIN_NEG_TOTAL = 3, AE_MIN_NEG_SERVICO = 2;
-function aePrincipalServico(rows){
-  const neg = rows.filter(r => r.c<=4).length; if (neg < AE_MIN_NEG_TOTAL) return { txt: rows.length ? 'Dados insuficientes' : 'Sem dados detalhados', s:null };
-  const top = aeRankServicos(rows)[0];
-  if (!top || top.neg < AE_MIN_NEG_SERVICO) return { txt:'Sem serviço predominante', s:null };
-  return { txt:`${top.m} (${top.neg})`, s:top };
+// Serviço(s) com mais avaliações negativas de um conjunto de pesquisas (posto ou supervisão).
+// Sem limiar: 1 negativa já aparece; empates são mostrados; amostra pequena vira só aviso discreto.
+function aePrincipalServico(rows, max){
+  max = max || 3;
+  if (!rows.length) return { txt:'Sem dados detalhados', aviso:'', s:[] };
+  const neg = rows.filter(r => r.c<=4).length;
+  if (!neg) return { txt:'Sem avaliações negativas', aviso:'', s:[] };
+  const rk = aeRankServicos(rows);
+  const aviso = rows.length<5 ? `Amostra pequena (${rows.length} pesquisa${rows.length>1?'s':''} detalhada${rows.length>1?'s':''})` : '';
+  if (!rk.length) return { txt:'Serviço não identificado', aviso, s:[] };
+  const topN = rk[0].neg, emp = rk.filter(x => x.neg===topN);
+  const nome = x => `${x.m}`;
+  const txt = emp.length===1 ? `${nome(emp[0])} (${topN})` : `${emp.slice(0,max).map(nome).join(' / ')}${emp.length>max?` e +${emp.length-max}`:''} (${topN} cada — empate)`;
+  return { txt, aviso, s:emp };
 }
 
 // ══════════════════════════════════════════════════════
