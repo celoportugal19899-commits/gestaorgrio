@@ -18731,6 +18731,7 @@ function aePdcaAddSlides(x, doc, mod){
         else s.addText('Todos os postos esperados tiveram movimento registrado no período.', { x:6.75, y:yy+0.02, w:6.08, h:0.3, fontFace:PDCA_FONT, fontSize:10, color:C.green, bold:true }); }
     }
   }
+  if (mod==='pos' && x.posSup) x.posSup();   // abertura por supervisão logo após o slide principal da AE de POS
   // ── Slide 2: detalhamento + diagnóstico + direcionamentos ──
   { const s = x.slide(`${nome} — Análise Executiva: detalhamento e direcionamentos`, doc.sub);
     const diag = aeItens(aeBloco(doc, 'diag')).map(i => ({ txt:i.txt })), dir = aeItens(aeBloco(doc, 'dir')).map(i => ({ txt:i.txt }));
@@ -18752,6 +18753,116 @@ function aePdcaAddSlides(x, doc, mod){
     aePdcaCaixa(x, s, 'Diagnóstico executivo', diag, 8.1, 1.6, 4.73, 3.0, C.gold);
     aePdcaCaixa(x, s, 'Direcionamentos operacionais', dir, 8.1, 4.7, 4.73, 2.25, C.navy2);
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Revisão do PDCA (dez/2026): dados oficiais reaproveitados (cluster, CSAT detalhado, POS por supervisão)
+// ═══════════════════════════════════════════════════════════════════════════
+let _pdcaCg = null;
+// Carga horária OFICIAL do posto = Cluster do cadastro (8Hrs/6Hrs/4Hrs). Sem cluster cadastrado → null ("—"), nunca inventada.
+function pdcaCargaMapa(){
+  if (_pdcaCg) return _pdcaCg;
+  const m = {};
+  try { clusterGrupos().forEach(x => { const cl = x.cluster || (clusterValido(x.oficial) ? x.oficial : ''); if (cl) m[x.canon] = cl; }); } catch(e){ console.warn('[PDCA] cluster', e); }
+  return (_pdcaCg = m);
+}
+function pdcaCargaPosto(nome){ const cl = pdcaCargaMapa()[prdCanon(nome)]; return cl === '8Hrs' ? 8 : cl === '6Hrs' ? 6 : cl === '4Hrs' ? 4 : null; }
+
+// Cordialidade/Resolutividade do mês e do acumulado do ano, pelas pesquisas individuais (mesmo motor da Análise Executiva)
+function pdcaCsatDetResumo(comp, anoMeses, supers){
+  const ate = (anoMeses || []).filter(m => m <= comp), A = rows => rows.length ? aeDetAgg(rows) : null, out = { comp: null, ano: null, porSup: {} };
+  try {
+    out.comp = A(aeDetRows([comp], '', '')); out.ano = A(aeDetRows(ate, '', ''));
+    (supers || []).forEach(s => { out.porSup[s.key] = { comp: A(aeDetRows([comp], '', s.key)), ano: A(aeDetRows(ate, '', s.key)) }; });
+  } catch(e){ console.warn('[PDCA] detalhe CSAT', e); }
+  return out;
+}
+// Postos ABAIXO da meta CSAT na competência, cruzados (por posto + competência) com Indicadores (senhas atendidas e TMA)
+function pdcaCsatAbaixoMeta(supers, postosComp, comp, meta){
+  const ops = {}; try { pdcaPostosOp(comp).forEach(p => { ops[_pdcaKeyPosto(p.posto)] = p; }); } catch(e){}
+  const supDe = {}; (supers || []).forEach(sp => sp.linhas.forEach(l => { supDe[_pdcaKeyPosto(l.posto)] = sp.sup; }));
+  const linhas = [];
+  (postosComp || []).forEach(p => {
+    if (!(p.pesq > 0) || p.nota == null || !(p.nota < meta)) return;
+    const k = _pdcaKeyPosto(p.posto), op = ops[k];
+    linhas.push({ sup: supDe[k] || 'Sem supervisor', posto: p.posto, carga: pdcaCargaPosto(p.posto), pesq: p.pesq, nota: p.nota,
+      sen: op && _PE.isNum(op.atendidas) ? op.atendidas : null, tmaSeg: op && _PE.isNum(op.tmaSeg) ? op.tmaSeg : null });
+  });
+  const ordSup = (supers || []).map(s => s.sup);
+  linhas.sort((a, b) => { const ia = ordSup.indexOf(a.sup), ib = ordSup.indexOf(b.sup); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.nota - b.nota || a.posto.localeCompare(b.posto, 'pt-BR'); });
+  return { meta, avaliados: (postosComp || []).filter(p => p.pesq > 0).length, linhas };
+}
+// POS: evolução mensal (valor e transações), média mensal do ano (meses anteriores com dado) e abertura por supervisão
+function pdcaPosEvolucao(meses){
+  return (meses || []).map(m => { const r = _opAllPos.filter(x => x.mesRef === m);
+    return { mes: m, valor: r.length ? r.reduce((t, x) => t + (x.valor || 0), 0) : null, qtd: r.length ? r.reduce((t, x) => t + (x.qtd || 0), 0) : null }; });
+}
+function pdcaPosMediaAno(comp, anoMeses){
+  const ev = pdcaPosEvolucao((anoMeses || []).filter(m => m < comp)).filter(x => x.valor != null);
+  return ev.length ? { meses: ev.map(x => x.mes), valor: ev.reduce((t, x) => t + x.valor, 0) / ev.length, qtd: ev.reduce((t, x) => t + x.qtd, 0) / ev.length } : null;
+}
+function pdcaPosSupervisores(comp){
+  try {
+    if (!posAllResultados.length) return null;
+    const mapaSup = aeMapaSup(), agT = aePosAgg(aePosDocsFiltrados([comp], '', '')), universo = TODOS_POSTOS_RG.map(aeCanon).filter(c => aePostoAtivoNoMes(c, comp));
+    const nomeDe = c => { try { return prdNomeExib(c); } catch(e){ return c; } };
+    const vistos = new Set(), linhas = [];
+    Object.keys(CSAT_SUPERVISORES).forEach(k => {
+      const nm = CSAT_SUPERVISORES[k].nome; if (vistos.has(nm)) return; vistos.add(nm);
+      const set = aeSetSup(k), ag = aePosAgg(aePosDocsFiltrados([comp], '', k)), uni = universo.filter(c => set.has(c)), sem = uni.filter(c => !ag.mov.has(c));
+      linhas.push({ sup: nm, valor: ag.valor, qtd: ag.qtd, comMov: ag.mov.size, semMov: sem.length, universo: uni.length, semLista: sem.map(nomeDe) });
+    });
+    const sV = linhas.reduce((t, l) => t + l.valor, 0), sQ = linhas.reduce((t, l) => t + l.qtd, 0), sC = linhas.reduce((t, l) => t + l.comMov, 0);
+    const uniR = universo.filter(c => !mapaSup.has(c)), semR = uniR.filter(c => !agT.mov.has(c));
+    const rV = agT.valor - sV, rQ = agT.qtd - sQ, rC = Math.max(0, agT.mov.size - sC);
+    if (rV > 0.5 || rQ > 0 || rC > 0 || semR.length) linhas.push({ sup: 'Sem supervisor', valor: Math.max(0, rV), qtd: Math.max(0, rQ), comMov: rC, semMov: semR.length, universo: uniR.length, semLista: semR.map(nomeDe) });
+    linhas.forEach(l => { l.pct = agT.valor > 0 ? l.valor / agT.valor * 100 : null; });
+    return { comp, total: { valor: agT.valor, qtd: agT.qtd, comMov: agT.mov.size, semMov: linhas.reduce((t, l) => t + l.semMov, 0), universo: universo.length }, linhas };
+  } catch(e){ console.warn('[PDCA] POS por supervisão', e); return null; }
+}
+
+// ── Slide: CSAT — postos abaixo da meta (substitui a Análise Executiva do CSAT no PDCA) ──
+function pdcaSlideCsatAbaixoMeta(x, d){
+  const { slide, HDR, CEL, C } = x, F = PDCA_ENG, am = d.csat && d.csat.abaixoMeta; if (!am) return;
+  const metaTxt = F.fmtN(am.meta, 2), per = F.fmtMes(d.comp);
+  const msg = am.linhas.length ? am.linhas.length + ' de ' + am.avaliados + ' posto(s) avaliado(s) abaixo da meta CSAT de ' + metaTxt + ' em ' + per : 'Nenhum posto abaixo da meta CSAT de ' + metaTxt + ' no período.';
+  const itens = []; let ult = null;
+  am.linhas.forEach(l => { if (l.sup !== ult) { ult = l.sup; itens.push({ sec: l.sup, n: am.linhas.filter(z => z.sup === l.sup).length }); } itens.push(l); });
+  const POR = 15, pags = []; for (let i = 0; i < itens.length; i += POR) pags.push(itens.slice(i, i + POR));
+  if (!pags.length) pags.push([]);
+  pags.forEach((pg, pi) => {
+    const s = slide('CSAT — Análise Executiva: postos abaixo da meta' + (pags.length > 1 ? ' (' + (pi + 1) + '/' + pags.length + ')' : ''), msg);
+    if (!am.linhas.length) { s.addText('Nenhum posto abaixo da meta CSAT de ' + metaTxt + ' no período.', { x: 0.5, y: 2.6, w: 12.33, h: 0.8, fontFace: PDCA_FONT, fontSize: 18, bold: true, color: C.green, align: 'center', valign: 'middle' }); return; }
+    const rows = [['Supervisor', 'Posto', 'Carga horária', 'Pesquisas do mês', 'Nota CSAT do mês', 'Senhas atendidas no mês', 'TMA do mês'].map(t => HDR(t, 10))];
+    pg.forEach((l, i) => {
+      if (l.sec) { rows.push([{ text: l.sec + ' — ' + l.n + ' posto(s) abaixo da meta', options: { colspan: 7, bold: true, color: C.navy, fill: { color: 'E3EAF5' }, align: 'left', valign: 'middle', fontSize: 10, fontFace: PDCA_FONT } }]); return; }
+      const fill = i % 2 ? 'F8FAFC' : C.white, c = (t, o) => CEL(t, Object.assign({ fill, fs: 10 }, o));
+      rows.push([c(l.sup, { al: 'left' }), c(F.nomePosto(l.posto), { al: 'left', b: true }), c(l.carga ? l.carga + 'h' : '—'), c(F.fmtN(l.pesq)), c(F.fmtN(l.nota, 2), { cor: C.red, b: true }), c(l.sen != null ? F.fmtN(l.sen) : 'Sem dados'), c(l.tmaSeg != null ? F.fmtSeg(l.tmaSeg) : 'Sem dados')]);
+    });
+    s.addTable(rows, { x: 0.5, y: 1.65, w: 12.33, colW: [1.9, 3.0, 1.2, 1.4, 1.5, 1.8, 1.53], rowH: [0.36].concat(rows.slice(1).map(() => 0.27)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle', margin: [1, 4, 1, 4] });
+    s.addText('Somente postos com nota CSAT do mês abaixo de ' + metaTxt + ', por supervisão e da menor para a maior nota. CSAT cruzado com Indicadores por posto e competência (senhas atendidas e TMA); "Sem dados" = posto sem registro em Indicadores na competência. Carga horária = Cluster do cadastro.', { x: 0.5, y: 6.55, w: 12.33, h: 0.4, fontFace: PDCA_FONT, fontSize: 8.5, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
+  });
+}
+
+// ── Slide: POS — Análise Executiva, abertura por supervisão ──
+function pdcaSlidePosSup(x, d){
+  const { slide, HDR, CEL, C } = x, F = PDCA_ENG, ps = d.pos && d.pos.supervisores; if (!ps || !ps.linhas.length) return;
+  const s = slide('POS — Análise Executiva: abertura por supervisão', F.fmtMes(d.comp) + (d.mod && d.mod.pos && d.mod.pos.status === 'parcial' ? ' (parcial)' : '') + ' · valor negociado, transações e cobertura de postos por supervisão');
+  const rows = [['Supervisão', 'Valor total negociado', 'Nº de transações', 'Postos com movimentação', 'Postos sem movimentação registrada', 'Participação no total'].map(t => HDR(t, 10))];
+  ps.linhas.forEach((l, i) => { const fill = i % 2 ? 'F8FAFC' : C.white, c = (t, o) => CEL(t, Object.assign({ fill, fs: 11 }, o));
+    rows.push([c(l.sup, { al: 'left', b: true }), c(F.fmtRS(l.valor), { al: 'right' }), c(F.fmtN(l.qtd), { al: 'right' }), c(l.comMov + ' de ' + l.universo), c(String(l.semMov), { cor: l.semMov ? C.amber : C.text, b: !!l.semMov }), c(F.isNum(l.pct) ? F.fmtPct(l.pct, 1) : '—', { b: true })]); });
+  { const t = ps.total, c = (v, o) => CEL(v, Object.assign({ fill: 'E3EAF5', fs: 11, b: true }, o));
+    rows.push([c('TOTAL', { al: 'left' }), c(F.fmtRS(t.valor), { al: 'right' }), c(F.fmtN(t.qtd), { al: 'right' }), c(t.comMov + ' de ' + t.universo), c(String(t.semMov)), c('100,0%')]); }
+  s.addTable(rows, { x: 0.5, y: 1.7, w: 12.33, colW: [2.6, 2.3, 1.7, 2.0, 2.2, 1.53], rowH: [0.5].concat(rows.slice(1).map(() => 0.36)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle', margin: [1, 5, 1, 5] });
+  let y = 1.7 + 0.5 + 0.36 * (rows.length - 1) + 0.3;
+  const sem = ps.linhas.filter(l => l.semLista && l.semLista.length);
+  if (sem.length) {
+    s.addText('Postos sem movimentação registrada no mês (ausência de registro — não é lançamento zerado)', { x: 0.5, y, w: 12.33, h: 0.3, fontFace: PDCA_FONT, fontSize: 11, bold: true, color: C.navy, valign: 'middle' }); y += 0.34;
+    const r2 = [[HDR('Supervisão', 10), HDR('Postos', 10)]];
+    sem.forEach((l, i) => r2.push([CEL(l.sup, { al: 'left', fs: 10, fill: i % 2 ? 'F8FAFC' : C.white, b: true }), CEL(l.semLista.join(', '), { al: 'left', fs: 10, fill: i % 2 ? 'F8FAFC' : C.white })]));
+    s.addTable(r2, { x: 0.5, y, w: 12.33, colW: [2.6, 9.73], rowH: [0.3].concat(sem.map(() => 0.42)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle', margin: [1, 5, 1, 5] });
+  } else s.addText('Todos os postos esperados tiveram movimento registrado no mês.', { x: 0.5, y, w: 12.33, h: 0.3, fontFace: PDCA_FONT, fontSize: 11, bold: true, color: C.green });
+  s.addText('Valores e transações conforme a base oficial de POS do mês; participação = valor da supervisão ÷ valor total negociado. Postos considerados = postos ativos na competência.', { x: 0.5, y: 6.6, w: 12.33, h: 0.35, fontFace: PDCA_FONT, fontSize: 8.5, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
 }
 
 // ══════════════════════════════════════════════════════
@@ -32479,7 +32590,7 @@ const PDCA_ENG = (function () {
     // Painel executivo de atendimento (período selecionado)
     if (o.painel) {
       const pn = o.painel, multi = d.versao < 3 && d.sel && d.sel.op && d.sel.op.length > 1;
-      r.push(mk('op', 'fato', 'Painel de atendimento de ' + fmtMes(d.comp) + (multi ? ' (' + fmtPeriodo(d.sel.op) + ')' : '') + ': ' + fmtN(pn.atendidas) + ' senhas atendidas em ' + fmtN(pn.postosN) + ' postos, ' + fmtN(pn.mediaDU, 0) + ' por dia útil' + (isNum(pn.senhasHora) ? ' e ' + fmtN(pn.senhasHora, 1) + ' por hora de funcionamento' : '') + '; ' + fmtN(pn.canceladas) + ' canceladas' + (isNum(pn.pctCanc) ? ' (' + fmtPct(pn.pctCanc, 1) + ' do volume atendido)' : '') + '. NS10 ' + fmtPct(pn.ns10, 2) + ', NS15 ' + fmtPct(pn.ns15, 2) + ', NS30 ' + fmtPct(pn.ns30, 2) + '; ' + fmtN(pn.apos30) + ' atendimentos após 30 minutos; ' + fmtN(pn.perdidas) + ' senhas perdidas.', 'painel'));
+      r.push(mk('op', 'fato', 'Painel de atendimento de ' + fmtMes(d.comp) + (multi ? ' (' + fmtPeriodo(d.sel.op) + ')' : '') + ': ' + fmtN(pn.atendidas) + ' senhas atendidas em ' + fmtN(pn.postosN) + ' postos, ' + fmtN(pn.mediaDU, 0) + ' por dia útil' + (isNum(pn.senhasHora) ? ' e ' + fmtN(pn.senhasHora, 1) + ' por hora de funcionamento' : '') + '; ' + fmtN(pn.canceladas) + ' canceladas' + (isNum(pn.pctCanc) ? ' (' + fmtPct(pn.pctCanc, 1) + ' do volume atendido)' : '') + '. NS30 ' + fmtPct(pn.ns30, 2) + '; ' + fmtN(pn.apos30) + ' atendimentos após 30 minutos; ' + fmtN(pn.perdidas) + ' senhas perdidas.', 'painel'));
       if (isNum(a.projecao) && o.mediaAno && isNum(o.mediaAno.atendidas)) { const v = variacao(a.projecao, o.mediaAno.atendidas); r.push(mk('op', 'hipotese', 'Projeção linear do mês: ' + fmtN(a.projecao) + ' senhas (' + fmtSinal(v.pct, 1, '%') + ' frente à média mensal dos meses fechados do ano, ' + fmtN(o.mediaAno.atendidas) + ') — estimativa que assume o ritmo diário atual constante até o fim do mês.', 'painel')); }
     }
     // NS30
@@ -32513,10 +32624,10 @@ const PDCA_ENG = (function () {
     // TMA/TME por loja
     const tb = (o.postosTab || []).filter(x => isNum(x.tmaSeg) || isNum(x.tmeSeg));
     if (tb.length >= 2) {
-      [['tma', 'TMA', 'tmaSeg', 'varTmaSeg', M.tmaSeg], ['tme', 'TME', 'tmeSeg', 'varTmeSeg', M.tmeSeg]].forEach(([k, nome, campo, vcampo, meta]) => {
+      [['tma', 'TMA', 'tmaSeg', 'varAnoTmaSeg', M.tmaSeg], ['tme', 'TME', 'tmeSeg', 'varAnoTmeSeg', M.tmeSeg]].forEach(([k, nome, campo, vcampo, meta]) => {
         const rk2 = rank(tb, campo, true), ac = rk2.filter(x => x[campo] > meta), asp = 'tmaloja_' + k;
-        r.push(mk('op', 'fato', nome + ' por loja' + perTxt(d, 'op') + ': ' + ac.length + ' de ' + rk2.length + ' postos acima da meta de ' + fmtSeg(meta) + '. Maiores tempos: ' + lista(rk2.slice(0, 3), x => nomePosto(x.posto) + ' ' + fmtSeg(x[campo])) + '; menores: ' + lista(rk2.slice(-2).reverse(), x => nomePosto(x.posto) + ' ' + fmtSeg(x[campo])) + '.', asp));
-        const ref = o.referencia, comRef = tb.filter(x => isNum(x[vcampo]));
+        r.push(mk('op', 'fato', nome + ' por posto' + perTxt(d, 'op') + ': ' + ac.length + ' de ' + rk2.length + ' postos acima da meta de ' + fmtSeg(meta) + '. Maiores tempos: ' + lista(rk2.slice(0, 3), x => nomePosto(x.posto) + ' ' + fmtSeg(x[campo])) + '; menores: ' + lista(rk2.slice(-2).reverse(), x => nomePosto(x.posto) + ' ' + fmtSeg(x[campo])) + '.', asp));
+        const ref = o.refAno, comRef = tb.filter(x => isNum(x[vcampo]));
         if (ref && ref.rot && comRef.length) {
           const sobe = rank(comRef, vcampo, true).filter(x => x[vcampo] > 0).slice(0, 3), cai = rank(comRef, vcampo, false).filter(x => x[vcampo] < 0).slice(0, 2);
           if (sobe.length || cai.length) r.push(mk('op', 'fato', nome + ' frente a ' + ref.rot + (sobe.length ? ' — maiores aumentos: ' + lista(sobe, x => nomePosto(x.posto) + ' ' + fmtSinal(x[vcampo], 0, 's') + ' (agora ' + fmtSeg(x[campo]) + ')') : '') + (cai.length ? '; maiores reduções: ' + lista(cai, x => nomePosto(x.posto) + ' ' + fmtSinal(x[vcampo], 0, 's')) : '') + '.', asp));
@@ -33081,7 +33192,7 @@ function pdcaOpLinha(x, duMes) {
   const mesesPosto = Array.from(new Set(rows.map(r => r.mesRef)));
   const du = mesesPosto.reduce((t, m) => t + duMes(m), 0);
   const cad = allPostos.find(p => _opNormNome(p.nome) === _opNormNome(x.nome));
-  const carga = cad ? horasPosto(cad) : null;
+  const carga = pdcaCargaPosto(x.nome);
   const at = _pdcaSoma(rows, 'senhasAtendidas');
   return {
     posto: x.nome, atendidas: at, canceladas: _pdcaSoma(rows, 'senhasCanceladas'), perdidas: c.senhasPerdidas, totalSenhas: c.totalSenhas,
@@ -33090,11 +33201,14 @@ function pdcaOpLinha(x, duMes) {
     carga, du, mediaDU: du > 0 ? at / du : null, horas: carga != null ? carga * du : null, senhasHora: carga != null && du > 0 ? at / (carga * du) : null
   };
 }
-function pdcaOpPeriodo(main, graf, duMes, ref, comp, parcial) {
+function pdcaOpPeriodo(main, graf, duMes, ref, comp, parcial, mesesAno) {
   const g = pdcaOpAgrupar(main), gRef = ref.meses.length ? pdcaOpAgrupar(ref.meses) : {};
+  const gAno = mesesAno && mesesAno.length ? pdcaOpAgrupar(mesesAno) : {}, temAno = !!(mesesAno && mesesAno.length);
+  const rowsAnoTodas = [].concat(...Object.values(gAno).map(x => x.rows)), cAno = rowsAnoTodas.length ? _opConsolidarIndicadores(rowsAnoTodas) : null;
+  const refAno = temAno ? { meses: mesesAno.slice(), rot: 'média anual (' + _PE.fmtPeriodo(mesesAno) + ')', tmaSeg: cAno ? cAno.tmaSeg : null, tmeSeg: cAno ? cAno.tmeSeg : null } : null;
   const linhas = Object.entries(g).map(([k, x]) => {
-    const l = pdcaOpLinha(x, duMes), r = gRef[k] ? pdcaOpLinha(gRef[k], duMes) : null;
-    return { ...l, refTmaSeg: r ? r.tmaSeg : null, refTmeSeg: r ? r.tmeSeg : null, varTmaSeg: r && _PE.isNum(l.tmaSeg) && _PE.isNum(r.tmaSeg) ? l.tmaSeg - r.tmaSeg : null, varTmeSeg: r && _PE.isNum(l.tmeSeg) && _PE.isNum(r.tmeSeg) ? l.tmeSeg - r.tmeSeg : null };
+    const l = pdcaOpLinha(x, duMes), r = gRef[k] ? pdcaOpLinha(gRef[k], duMes) : null, ra = gAno[k] ? _opConsolidarIndicadores(gAno[k].rows) : null;
+    return { ...l, anoTmaSeg: ra ? ra.tmaSeg : null, anoTmeSeg: ra ? ra.tmeSeg : null, varAnoTmaSeg: ra && _PE.isNum(l.tmaSeg) && _PE.isNum(ra.tmaSeg) ? l.tmaSeg - ra.tmaSeg : null, varAnoTmeSeg: ra && _PE.isNum(l.tmeSeg) && _PE.isNum(ra.tmeSeg) ? l.tmeSeg - ra.tmeSeg : null, refTmaSeg: r ? r.tmaSeg : null, refTmeSeg: r ? r.tmeSeg : null, varTmaSeg: r && _PE.isNum(l.tmaSeg) && _PE.isNum(r.tmaSeg) ? l.tmaSeg - r.tmaSeg : null, varTmeSeg: r && _PE.isNum(l.tmeSeg) && _PE.isNum(r.tmeSeg) ? l.tmeSeg - r.tmeSeg : null };
   }).sort((a, b) => b.atendidas - a.atendidas);
   const todas = [].concat(...Object.values(g).map(x => x.rows));
   let painel = null;
@@ -33115,15 +33229,15 @@ function pdcaOpPeriodo(main, graf, duMes, ref, comp, parcial) {
     const completos = comDados.filter(m => !(m === comp && parcial));
     const duT = comDados.reduce((t, m) => t + duMes(m), 0);
     const taxaAtual = rowsComp && rowsComp.length && duMes(comp) > 0 ? _pdcaSoma(rowsComp, 'senhasAtendidas') / duMes(comp) : null, taxaRef = rowsRef && rowsRef.length ? rateRef(rowsRef) : null;
-    return { posto: nome, carga, porMes, total, mediaMes: completos.length ? completos.reduce((t, m) => t + porMes[m], 0) / completos.length : null,
+    return { posto: nome, carga, encerrado: !porMes[comp] && !aePostoAtivoNoMes(aeCanon(nome), comp), porMes, total, mediaMes: completos.length ? completos.reduce((t, m) => t + porMes[m], 0) / completos.length : null,
       mediaDU: duT > 0 ? total / duT : null, varPct: taxaAtual != null && taxaRef > 0 ? (taxaAtual / taxaRef - 1) * 100 : null };
   };
   const chaves = Array.from(new Set([...Object.keys(g), ...Object.keys(gEvo)]));
-  const rowsEvo = chaves.map(k => { const x = gEvo[k] || g[k], cad = allPostos.find(p => _opNormNome(p.nome) === k); return evoRow(x.nome, gEvo[k] ? gEvo[k].rows : [], g[k] ? g[k].rows : [], gRef[k] ? gRef[k].rows : null, cad ? horasPosto(cad) : null); })
-    .filter(r => r.total > 0 || r.varPct != null).sort((a, b) => (b.porMes[comp] || b.total) - (a.porMes[comp] || a.total));
+  const rowsEvo = chaves.map(k => { const x = gEvo[k] || g[k], cad = allPostos.find(p => _opNormNome(p.nome) === k); return evoRow(x.nome, gEvo[k] ? gEvo[k].rows : [], g[k] ? g[k].rows : [], gRef[k] ? gRef[k].rows : null, pdcaCargaPosto(x.nome)); })
+    .filter(r => r.total > 0 || r.varPct != null).sort((a, b) => (b.total - a.total) || String(a.posto).localeCompare(String(b.posto), 'pt-BR'));
   const refTodas = [].concat(...Object.values(gRef).map(x => x.rows));
   const tot = evoRow('Total', [].concat(...Object.values(gEvo).map(x => x.rows)), todas, refTodas, null);
-  return { painel, postosTab: linhas, evoPostos: { meses: graf, rows: rowsEvo, totais: tot, refRot: ref.rot, refTipo: ref.tipo, parcialComp: parcial ? comp : null, comp } };
+  return { painel, postosTab: linhas, refAno, evoPostos: { meses: graf, rows: rowsEvo, totais: tot, refRot: ref.rot, refTipo: ref.tipo, parcialComp: parcial ? comp : null, comp } };
 }
 
 // ── CSAT ──
@@ -33148,14 +33262,14 @@ function pdcaCsatPostoMes(rows, postosLista, main) {
 // mês sem pesquisa => pesq/nota nulos (nunca zero): o gráfico deixa o mês vazio e o slide avisa
 function pdcaCsatSerie(rows, meses) { return meses.map(m => { const a = pdcaCsatAgg(rows.filter(d => d.mesRef === m)); return { mes: m, pesq: a ? a.pesq : null, nota: a ? a.nota : null, semDados: !a }; }); }
 function pdcaCsatSupervisores(graf, comp, anoMeses) {
-  const meses = Array.from(new Set([...graf, comp])), rowsSel = pdcaCsatRows(meses), rowsAno = pdcaCsatRows(anoMeses), vistos = new Set();
+  const meses = Array.from(new Set([...graf, comp])), rowsSel = pdcaCsatRows(meses), rowsAno = pdcaCsatRows(anoMeses.filter(m => m <= comp)), vistos = new Set();
   return _opSupervisoresDisponiveis().filter(sup => { const k = csatNorm(sup).split(' ')[0].toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; }).map(sup => {
     const k1 = csatNorm(sup).split(' ')[0].toLowerCase(), cfg = CSAT_SUPERVISORES[k1], set = _opPostosSupervisorOficial(sup);
     const nomes = cfg ? cfg.postos : allPostos.filter(p => p.supervisor === sup).map(p => p.nome);
     const no = rows => rows.filter(d => set.has(_pdcaKeyPosto(d.postoNome)));
     const rs = no(rowsSel), tot = pdcaCsatAgg(no(rowsSel.filter(d => d.mesRef === comp))); if (!tot) return null;   // resultado principal = competência
     const linhas = pdcaCsatPostoMes(rs, nomes, comp);
-    return { sup: (cfg && cfg.nome) || sup, key: k1, postosTotal: linhas.length, postosAval: linhas.filter(l => l.pesq > 0).length, linhas, total: tot, comp: tot, ano: pdcaCsatAgg(no(rowsAno)),
+    return { sup: (cfg && cfg.nome) || sup, key: k1, postosTotal: linhas.length, postosAval: linhas.filter(l => l.pesq > 0).length, linhas, total: tot, comp: tot, ano: pdcaCsatAgg(no(rowsAno)), anoLinhas: pdcaCsatPostoMes(no(rowsAno), nomes, null),
       serie: pdcaCsatSerie(no(rowsSel), graf), semPesquisaComp: linhas.filter(l => !l.pesq).map(l => l.posto), pesq: tot.pesq, nota: tot.nota, meses: graf };
   }).filter(Boolean);
 }
@@ -33187,6 +33301,7 @@ function pdcaMesesComDados() {
   return { op: u(_opAllIndicadores.map(d => d.mesRef)), csat: u(_opAllCsat.map(d => d.mesRef)), pos: u(_opAllPos.map(d => d.mesRef)), ln: u((_opLnAgregados || []).map(a => a.data ? a.data.slice(0, 7) : '')) };
 }
 async function pdcaColetar() {
+  _pdcaCg = null;   // cache da carga horária (Cluster do cadastro) vale só por coleta
   const S = PDCA_ST, comp = S.comp, ant = _PE.mesAnterior(comp), anoMeses = _PE.mesesDoAno(comp), grupos = S.grupos, fer = S.feriadosExtras;
   const cfgM = mod => Object.assign(pdcaModCfgPadrao(), (S.mods && S.mods[mod]) || {});
   const graf = {}, refc = {}, cfgMods = {};
@@ -33222,12 +33337,12 @@ async function pdcaColetar() {
     const dia = (x, du) => x && _PE.isNum(x.atendidas) && du > 0 ? x.atendidas / du : null;
     const serie = {}; graf.op.forEach(m => { serie[m] = calc[m].op; });
     const prev = anoMeses.filter(m => m !== comp).map(m => calc[m].op).filter(Boolean);
-    const per = pdcaOpPeriodo([comp], graf.op, duMesOp, ref, comp, parcOp);
+    const per = pdcaOpPeriodo([comp], graf.op, duMesOp, ref, comp, parcOp, anoMeses.filter(m => m < comp && comDados.op.includes(m)));
     d.op = a ? {
       atual: { ...a, atendidasDia: dia(a, info.op.duDec), projecao: parcOp && info.op.f > 0 && info.op.f < 1 ? a.atendidas / info.op.f : null }, ant: p ? { ...p, atendidasDia: dia(p, duTotalAnt) } : null,
       serie, serieNs30: graf.op.map(m => serie[m] ? serie[m].ns30 : null),
       mediaAno: prev.length ? { ns30: _PE.media(prev.map(x => x.ns30)), tmaSeg: _PE.media(prev.map(x => x.tmaSeg)), tmeSeg: _PE.media(prev.map(x => x.tmeSeg)), pctPerdidas: _PE.media(prev.map(x => x.pctPerdidas)), atendidas: _PE.media(prev.map(x => x.atendidas)), atendidasDia: _PE.media(anoMeses.filter(m => m !== comp && calc[m].op).map(m => dia(calc[m].op, duCheio(m)))) } : null,
-      referencia: ref, painel: per.painel, postosTab: per.postosTab, evoPostos: per.evoPostos,
+      referencia: ref, refAno: per.refAno, painel: per.painel, postosTab: per.postosTab, evoPostos: per.evoPostos,
       postos: per.postosTab, postosAnt: pdcaPostosOp(ant)
     } : null;
     if (!a) semComp('op'); else semMes('op', comDados.op);
@@ -33245,13 +33360,16 @@ async function pdcaColetar() {
     const serie = {}; graf.csat.forEach(m => { serie[m] = calc[m].csat; });
     const prev = anoMeses.filter(m => m !== comp && calc[m].csat).map(m => calc[m].csat), pesqTot = prev.reduce((s, x) => s + x.pesq, 0);
     const rowsComp = pdcaCsatRows([comp]), rowsGraf = pdcaCsatRows(graf.csat), supers = pdcaCsatSupervisores(graf.csat, comp, anoMeses);
+    try { await initCsatDetalhe(); } catch (e) { console.warn('[PDCA] detalhe CSAT', e); }
+    const detCsat = pdcaCsatDetResumo(comp, anoMeses, supers); supers.forEach(sp => { sp.det = detCsat.porSup[sp.key] || null; });
     d.csat = a ? {
       atual: a, ant: p, serie, serieNota: graf.csat.map(m => serie[m] ? serie[m].nota : null),
       mediaAno: prev.length && pesqTot > 0 ? { nota: prev.reduce((s, x) => s + x.nota * x.pesq, 0) / pesqTot, pesq: pesqTot } : null,
       postos: pdcaCsatPostoMes(rowsComp).filter(o => o.pesq > 0).map(o => ({ posto: o.posto, pesq: o.pesq, nota: o.nota })), postosAnt: pdcaPostosCsat(ant),
       supervisores: supers.map(x => ({ sup: x.sup, pesq: x.pesq, nota: x.nota })),
-      visao: { comp: pdcaCsatAgg(rowsComp), periodo: null, ano: pdcaCsatAgg(pdcaCsatRows(anoMeses)), anual: pdcaCsatAnual(), serie: pdcaCsatSerie(rowsGraf, graf.csat), postosTotal: _opPostosDisponiveis().length },
-      iasc: pdcaCsatIasc(graf.csat, comp, (S.cfg && S.cfg.postosIasc) || []), supSlides: supers
+      visao: { comp: pdcaCsatAgg(rowsComp), periodo: null, ano: pdcaCsatAgg(pdcaCsatRows(anoMeses.filter(m => m <= comp))), anual: pdcaCsatAnual(), serie: pdcaCsatSerie(rowsGraf, graf.csat), postosTotal: _opPostosDisponiveis().length },
+      iasc: pdcaCsatIasc(graf.csat, comp, (S.cfg && S.cfg.postosIasc) || []), supSlides: supers,
+      det: { comp: detCsat.comp, ano: detCsat.ano }, abaixoMeta: pdcaCsatAbaixoMeta(supers, pdcaCsatPostoMes(rowsComp).filter(o => o.pesq > 0), comp, d.metas.csat)
     } : null;
     if (!a) semComp('csat');
     else { semMes('csat', comDados.csat); if (!(S.cfg && S.cfg.postosIasc && S.cfg.postosIasc.length)) d.avisos.push('CSAT — Postos IASC: lista de postos IASC não configurada; o slide foi omitido. Configure em "Postos IASC" na tela.'); }
@@ -33265,7 +33383,8 @@ async function pdcaColetar() {
       atual: { ...a, valorDia: info.pos.duDec > 0 ? a.valor / info.pos.duDec : null, projecao: parcPos && info.pos.f > 0 && info.pos.f < 1 ? a.valor / info.pos.f : null },
       ant: p ? { ...p, valorDia: duTotalAnt > 0 ? p.valor / duTotalAnt : null } : null, serie,
       mediaAno: prev.length ? { pct: _PE.media(prev.map(x => x.pct)), valor: _PE.media(prev.map(x => x.valor)) } : null,
-      postos: pdcaPostosPosPeriodo([comp], fMesPos), postosAnt: pdcaPostosPos(ant)
+      postos: pdcaPostosPosPeriodo([comp], fMesPos), postosAnt: pdcaPostosPos(ant),
+      evolucao: pdcaPosEvolucao(graf.pos), mediaAnoV: pdcaPosMediaAno(comp, anoMeses), supervisores: pdcaPosSupervisores(comp)
     } : null;
     if (!a) semComp('pos'); else semMes('pos', comDados.pos);
     if (a && d.pos) { d.pos.metaOrigem = posMetaOrigem(comp); if (d.pos.metaOrigem === 'legado') d.avisos.push('POS: as metas de ' + _PE.fmtMes(comp) + ' ainda não estão cadastradas em Gestão de Metas POS — usando as metas legadas do sistema.'); }
@@ -33421,7 +33540,7 @@ function pdcaConstruirPptx(snap) {
   const kpi = (s, x, y, w, h, rot, valor, sub, cor) => {
     s.addShape(pres.shapes.RECTANGLE, { x, y, w, h, fill: { color: C.white }, line: { color: C.line, width: 0.75 } });
     s.addShape(pres.shapes.RECTANGLE, { x, y, w: 0.07, h, fill: { color: cor || C.navy2 }, line: { color: cor || C.navy2 } });
-    const hl = 0.26, hs = sub ? (h < 1.2 ? 0.27 : 0.38) : 0.04, hv = Math.max(0.3, h - hl - hs - 0.08), fv = Math.max(11, Math.min(h > 1.2 ? 24 : 22, Math.floor(hv * 72 * 0.72)));
+    const hl = 0.26, hs = sub ? (h < 1.2 ? 0.27 : 0.38) : 0.04, hv = Math.max(0.3, h - hl - hs - 0.08), fv = Math.max(11, Math.min(h > 1.2 ? 24 : 22, Math.floor(hv * 72 * 0.72), Math.floor((w - 0.25) * 72 / (Math.max(4, String(valor).length) * 0.66))));
     s.addText(rot, { x: x + 0.15, y: y + 0.04, w: w - 0.2, h: hl, fontFace: PDCA_FONT, fontSize: 9.5, color: C.muted, bold: true, fit: 'shrink', valign: 'middle' });
     s.addText(valor, { x: x + 0.15, y: y + 0.04 + hl, w: w - 0.2, h: hv, fontFace: PDCA_FONT, fontSize: fv, bold: true, color: cor || C.navy, valign: 'middle', fit: 'shrink' });
     if (sub) s.addText(sub, { x: x + 0.15, y: y + h - hs - 0.03, w: w - 0.2, h: hs, fontFace: PDCA_FONT, fontSize: 9, color: C.muted, fit: 'shrink', valign: 'middle' });
@@ -33517,17 +33636,17 @@ function pdcaConstruirPptx(snap) {
     // — A. Painel executivo de atendimento —
     if (pn) {
       const s = slide('Operação — Painel executivo de atendimento', 'Competência ' + perRot('op') + ' · ' + F.fmtN(pn.atendidas) + ' senhas atendidas em ' + pn.postosN + ' postos · ' + pn.du + ' dias úteis' + (par() && MIx('op') && MIx('op').ate ? ' (dados até ' + F.fmtData(MIx('op').ate) + ')' : ''));
-      const cw = 1.78, ch = 0.98, gx = 0.1, gy = 0.1, x0 = 0.5, y0 = 1.62;
+      const cw = 1.396, ch = 1.5, gx = 0.1, gy = 0.12, x0 = 0.5, y0 = 1.62;
       const nsCor = v => v == null ? C.navy : (v >= M.ns30 ? C.green : C.red);
       const cards = [
         ['SENHAS ATENDIDAS', F.fmtN(pn.atendidas), pn.postosN + ' posto(s)', C.navy2], ['CANCELADAS', F.fmtN(pn.canceladas), F.isNum(pn.pctCanc) ? F.fmtPct(pn.pctCanc, 1) + ' do volume atendido' : '', C.amber],
         ['MÉDIA / DIA ÚTIL', F.fmtN(pn.mediaDU, 0), pn.du + ' dias úteis', C.navy2], ['SENHAS / HORA', F.fmtN(pn.senhasHora, 1), 'média geral da operação', C.navy2],
         ['TMA MÉDIO', F.fmtSeg(pn.tmaSeg), 'meta ' + F.fmtSeg(M.tmaSeg), corMeta(pn.tmaSeg, M.tmaSeg, true)], ['TME MÉDIO', F.fmtSeg(pn.tmeSeg), 'meta ' + F.fmtSeg(M.tmeSeg), corMeta(pn.tmeSeg, M.tmeSeg, true)],
-        ['NS10 MÉDIO', F.fmtPct(pn.ns10, 2), 'nível de serviço 10 min', C.navy2], ['NS15 MÉDIO', F.fmtPct(pn.ns15, 2), 'nível de serviço 15 min', C.navy2],
+        
         ['NS30 MÉDIO', F.fmtPct(pn.ns30, 2), 'meta ' + F.fmtPct(M.ns30, 1), nsCor(pn.ns30)], ['APÓS 30 MIN', F.fmtN(pn.apos30), 'atendidos após 30 min', pn.apos30 > 0 ? C.red : C.green],
-        ['SENHAS PERDIDAS', F.fmtN(pn.perdidas), 'no período', pn.perdidas > 0 ? C.red : C.green], d.grupos.prod ? ['PRODUTIVIDADE', F.isNum(pn.produtividade) ? F.fmtN(pn.produtividade, 2) : '—', 'senhas por P.A. por dia útil', C.navy2] : ['POSTOS', F.fmtN(pn.postosN), 'com registro no período', C.navy2]
+        ['SENHAS PERDIDAS', F.fmtN(pn.perdidas), 'no período', pn.perdidas > 0 ? C.red : C.green], d.grupos.prod ? ['PRODUTIVIDADE', F.isNum(pn.produtividade) ? F.fmtN(pn.produtividade, 2) : '—', 'senhas por P.A./dia útil', C.navy2] : ['POSTOS', F.fmtN(pn.postosN), 'com registro no período', C.navy2]
       ];
-      cards.forEach((c, i) => kpi(s, x0 + (i % 4) * (cw + gx), y0 + Math.floor(i / 4) * (ch + gy), cw, ch, c[0], c[1], c[2], c[3]));
+      cards.forEach((c, i) => kpi(s, x0 + (i % 5) * (cw + gx), y0 + Math.floor(i / 5) * (ch + gy), cw, ch, c[0], c[1], c[2], c[3]));
       caixaAnalises(s, pegar('op', ['painel', 'volume']), 0.5, 4.95, 7.38, 2.0, 'Análises relevantes');
       // evolução mensal + comparativo com a média do ano
       const mediaAno = o.mediaAno && F.isNum(o.mediaAno.atendidas) ? o.mediaAno.atendidas : null;
@@ -33552,37 +33671,55 @@ function pdcaConstruirPptx(snap) {
     // — Evolução, NS30, TMA/TME do operacional —
     { const s = slide('Operação — Nível de serviço (NS30)', 'NS30 de ' + F.fmtPct(o.atual.ns30, 2) + ' · meta ' + F.fmtPct(M.ns30, 1) + ' · ' + (o.atual.ns30 >= M.ns30 ? 'meta atingida' : 'distância de ' + F.fmtPP(o.atual.ns30 - M.ns30, 2)) + ' (' + F.fmtMes(d.comp) + ')');
       const ms = meses.filter(m => F.isNum(o.serie[m].ns30)), vals = ms.map(m => o.serie[m].ns30);
-      grafico(s, 'bar', rotMesP(ms), [{ name: 'NS30 (%)', values: vals }], 0.5, 1.6, 4.5, 5.3, { titulo: 'NS30 mensal (%) — verde = meta atingida', fmt: '0.0', cores: cores(vals, M.ns30), min: Math.floor(Math.min(...vals, M.ns30) - 2), max: 100.5, axisFmt: '0' });
+      { const lo = Math.floor((Math.min(...vals, M.ns30) - 0.1) * 10) / 10, rot = rotMesP(ms), corN = cores(vals, M.ns30);
+        s.addChart([
+          { type: pres.charts.BAR, data: [{ name: 'NS30 (%)', labels: rot, values: vals }], options: { chartColors: corN, barGapWidthPct: 45, showValue: true, dataLabelPosition: 'outEnd', dataLabelFormatCode: '0.00"%"', dataLabelFontSize: 7, dataLabelFontFace: PDCA_FONT, dataLabelColor: C.text } },
+          { type: pres.charts.LINE, data: [{ name: 'Meta ' + F.fmtPct(M.ns30, 1), labels: rot, values: vals.map(() => M.ns30) }], options: { chartColors: [C.gold], lineSize: 2, lineDataSymbol: 'none', showValue: false } }
+        ], { x: 0.5, y: 1.6, w: 5.2, h: 4.8, showTitle: true, title: 'NS30 mensal (%) — verde = meta atingida', titleFontSize: 12, titleFontFace: PDCA_FONT, titleColor: C.navy, titleBold: true,
+          showLegend: true, legendPos: 'b', legendFontSize: 9, legendFontFace: PDCA_FONT, valAxisMinVal: lo, valAxisMaxVal: 100.1, valAxisLabelFontSize: 9, valAxisLabelColor: C.muted, valAxisLabelFormatCode: '0.0"%"',
+          valGridLine: { color: 'E5E7EB', size: 0.5 }, catGridLine: { style: 'none' }, catAxisLabelFontSize: 9, catAxisLabelFontFace: PDCA_FONT, catAxisLabelColor: C.text });
+        s.addText('NS30 mensal = atendidos em até 30 min ÷ atendidos do mês (consolidado ponderado pelo volume, mesma fonte dos Indicadores). Mês parcial indicado no rótulo. Eixo ampliado para evidenciar diferenças pequenas.', { x: 0.5, y: 6.42, w: 5.2, h: 0.55, fontFace: PDCA_FONT, fontSize: 8, italic: true, color: C.muted, valign: 'top' }); }
       const pr = F.rank((o.postos || []).filter(p => F.isNum(p.ns30)), 'ns30', false).slice(0, 10).reverse();
-      grafico(s, 'bar', pr.map(p => F.nomePosto(p.posto)), [{ name: 'NS30 (%)', values: pr.map(p => p.ns30) }], 5.1, 1.6, 4.1, 5.3, { titulo: 'Postos com menor NS30 (%)' + (multi('op') ? ' — período' : ''), fmt: '0.0', dir: 'bar', cores: cores(pr.map(p => p.ns30), M.ns30), min: Math.floor(Math.min(...pr.map(p => p.ns30), M.ns30) - 2), max: 100.5, catSize: 9, axisFmt: '0' });
+      grafico(s, 'bar', pr.map(p => F.nomePosto(p.posto)), [{ name: 'NS30 (%)', values: pr.map(p => p.ns30) }], 5.8, 1.6, 3.45, 5.3, { titulo: 'Postos com menor NS30 (%)' + (multi('op') ? ' — período' : ''), fmt: '0.0', dir: 'bar', cores: cores(pr.map(p => p.ns30), M.ns30), min: Math.floor(Math.min(...pr.map(p => p.ns30), M.ns30) - 2), max: 100.5, catSize: 9, axisFmt: '0' });
       caixaAnalises(s, pegar('op', ['ns30']), 9.35, 1.65, 3.48, 5.2, 'Análise'); }
     { const s = slide('Operação — TMA e TME', 'TMA ' + F.fmtSeg(o.atual.tmaSeg) + ' (meta ' + F.fmtSeg(M.tmaSeg) + ')  ·  TME ' + F.fmtSeg(o.atual.tmeSeg) + ' (meta ' + F.fmtSeg(M.tmeSeg) + ') · ' + F.fmtMes(d.comp));
       const ms = meses.filter(m => F.isNum(o.serie[m].tmaSeg) || F.isNum(o.serie[m].tmeSeg));
       grafico(s, 'bar', rotMesP(ms), [{ name: 'TMA', values: ms.map(m => diaFr(o.serie[m].tmaSeg)) }], 0.5, 1.6, 8.1, 2.62, { titulo: 'TMA mensal (mm:ss) — verde = dentro da meta', fmt: 'mm:ss', axisFmt: 'mm:ss', cores: cores(ms.map(m => o.serie[m].tmaSeg), M.tmaSeg, true), min: 0 });
       grafico(s, 'bar', rotMesP(ms), [{ name: 'TME', values: ms.map(m => diaFr(o.serie[m].tmeSeg)) }], 0.5, 4.28, 8.1, 2.62, { titulo: 'TME mensal (mm:ss) — verde = dentro da meta', fmt: 'mm:ss', axisFmt: 'mm:ss', cores: cores(ms.map(m => o.serie[m].tmeSeg), M.tmeSeg, true), min: 0 });
       caixaAnalises(s, pegar('op', ['tempos']), 8.75, 1.65, 4.08, 5.2, 'Análise'); }
-    // — C. TMA e TME por loja (ranking completo, mm:ss) —
+    // — C. TMA e TME por posto (ranking completo, mm:ss) —
     [['tma', 'TMA', 'tmaSeg', M.tmaSeg], ['tme', 'TME', 'tmeSeg', M.tmeSeg]].forEach(([k, nome, campo, meta]) => {
       const lst = F.rank((o.postosTab || []).filter(x => F.isNum(x[campo])), campo, true); if (!lst.length) return;
-      const nAc = lst.filter(x => x[campo] > meta).length;
-      const s = slide(nome + ' por loja — ranking dos postos', nome + ' médio ' + F.fmtSeg(pn ? pn[campo] : o.atual[campo]) + ' · meta ' + F.fmtSeg(meta) + ' · ' + nAc + ' de ' + lst.length + ' postos acima da meta · período ' + perRot('op'));
-      const half = Math.ceil(lst.length / 2), A = lst.slice(0, half), B = lst.slice(half), mx = diaFr(Math.max(...lst.map(x => x[campo])) * 1.18);
-      const ch = (arr, x, tit) => { if (!arr.length) return; const r = arr.slice().reverse(); grafico(s, 'bar', r.map(p => F.nomePosto(p.posto)), [{ name: nome, values: r.map(p => diaFr(p[campo])) }], x, 1.58, 6.05, 4.25, { titulo: tit, dir: 'bar', fmt: 'mm:ss', axisFmt: 'mm:ss', cores: r.map(p => p[campo] > meta ? C.red : C.green), catSize: 9, lblSize: 9, min: 0, max: mx }); };
-      ch(A, 0.5, 'Maiores tempos (1º ao ' + A.length + 'º) — vermelho = acima da meta');
-      ch(B, 6.78, 'Demais postos (' + (A.length + 1) + 'º ao ' + lst.length + 'º)');
-      caixaAnalises(s, pegar('op', ['tmaloja_' + k]), 0.5, 5.9, 12.33, 1.07, null);
+      const nAc = lst.filter(x => x[campo] > meta).length, POR = 30, blocos = []; for (let i = 0; i < lst.length; i += POR) blocos.push(lst.slice(i, i + POR));
+      const mx = diaFr(Math.max(...lst.map(x => x[campo])) * 1.18);
+      blocos.forEach((gp, gi) => {
+        const s = slide(nome + ' por posto — ranking dos postos' + (blocos.length > 1 ? ' (' + (gi + 1) + '/' + blocos.length + ')' : ''), nome + ' médio ' + F.fmtSeg(pn ? pn[campo] : o.atual[campo]) + ' · meta ' + F.fmtSeg(meta) + ' · ' + nAc + ' de ' + lst.length + ' postos acima da meta · período ' + perRot('op'));
+        const half = Math.ceil(gp.length / 2), A = gp.slice(0, half), B = gp.slice(half), off = gi * POR, hh = gi === 0 ? 4.25 : 5.3;
+        const ch = (arr, x, tit) => { if (!arr.length) return; const r = arr.slice().reverse(); grafico(s, 'bar', r.map(p => F.nomePosto(p.posto)), [{ name: nome, values: r.map(p => diaFr(p[campo])) }], x, 1.58, 6.05, hh, { titulo: tit, dir: 'bar', fmt: 'mm:ss', axisFmt: 'mm:ss', cores: r.map(p => p[campo] > meta ? C.red : C.green), catSize: 9, lblSize: 9, min: 0, max: mx }); };
+        ch(A, 0.5, 'Maiores tempos (' + (off + 1) + 'º ao ' + (off + A.length) + 'º) — vermelho = acima da meta');
+        ch(B, 6.78, 'Demais postos (' + (off + A.length + 1) + 'º ao ' + (off + gp.length) + 'º)');
+        if (gi === 0) caixaAnalises(s, pegar('op', ['tmaloja_' + k]), 0.5, 5.9, 12.33, 1.07, null);
+      });
     });
-    { // comparativo por loja com a referência
-      const comRef = (o.postosTab || []).filter(x => F.isNum(x.varTmaSeg) || F.isNum(x.varTmeSeg)).sort((a, b) => (b.varTmeSeg || 0) - (a.varTmeSeg || 0));
-      if (o.referencia && o.referencia.rot && comRef.length) {
-        const pgs = paginas(comRef, 0);
+    { // comparativo por posto: competência × média anual do próprio indicador (meses do ano com dado válido antes da competência)
+      const ra = o.refAno, ano = d.comp.slice(0, 4), mb = F.MESES[+d.comp.slice(5, 7) - 1].toLowerCase() + '/' + ano + (par() ? ' (parcial)' : '');
+      const msg = 'TMA de ' + mb + ' × média anual de TMA de ' + ano + '  ·  TME de ' + mb + ' × média anual de TME de ' + ano;
+      const comRef = (o.postosTab || []).filter(x => F.isNum(x.varAnoTmaSeg) || F.isNum(x.varAnoTmeSeg)).sort((a, b) => (F.isNum(b.varAnoTmaSeg) ? b.varAnoTmaSeg : -1e9) - (F.isNum(a.varAnoTmaSeg) ? a.varAnoTmaSeg : -1e9));
+      if (ra && comRef.length) {
+        const pgs = paginas(comRef, 1), dc = v => !F.isNum(v) || v === 0 ? C.text : v > 0 ? C.red : C.green;
         pgs.forEach((pg, pi) => {
-          const s = slide('TMA e TME por loja — comparativo' + (pgs.length > 1 ? ' (' + (pi + 1) + '/' + pgs.length + ')' : ''), 'Período ' + perRot('op') + ' contra ' + o.referencia.rot + ' · vermelho = tempo maior, verde = tempo menor');
-          const rows = [[HDR('Posto'), HDR('TMA atual'), HDR('TMA referência'), HDR('Δ TMA'), HDR('TME atual'), HDR('TME referência'), HDR('Δ TME')]];
-          pg.forEach((p, i) => { const fill = zebra(i), c = (t, op) => CEL(t, Object.assign({ fill }, op)), dc = v => !F.isNum(v) || v === 0 ? C.text : v > 0 ? C.red : C.green;
-            rows.push([c(F.nomePosto(p.posto), { al: 'left' }), c(F.fmtSeg(p.tmaSeg)), c(F.fmtSeg(p.refTmaSeg)), c(fmtDelta(p.varTmaSeg), { cor: dc(p.varTmaSeg), b: true }), c(F.fmtSeg(p.tmeSeg)), c(F.fmtSeg(p.refTmeSeg)), c(fmtDelta(p.varTmeSeg), { cor: dc(p.varTmeSeg), b: true })]); });
-          s.addTable(rows, { x: 0.5, y: 1.65, w: 12.33, colW: [3.3, 1.5, 1.7, 1.2, 1.5, 1.9, 1.23], rowH: [0.34].concat(rows.slice(1).map(() => 0.3)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
+          const ult = pi === pgs.length - 1, s = slide('TMA e TME por posto — comparativo com a média anual' + (pgs.length > 1 ? ' (' + (pi + 1) + '/' + pgs.length + ')' : ''), msg);
+          const rows = [[HDR('Posto'), HDR('TMA ' + mesCurto), HDR('Média anual TMA'), HDR('Δ TMA'), HDR('TME ' + mesCurto), HDR('Média anual TME'), HDR('Δ TME')]];
+          pg.forEach((p, i) => { const fill = zebra(i), c = (t, op) => CEL(t, Object.assign({ fill }, op));
+            rows.push([c(F.nomePosto(p.posto), { al: 'left' }), c(F.fmtSeg(p.tmaSeg)), c(F.fmtSeg(p.anoTmaSeg)), c(fmtDelta(p.varAnoTmaSeg), { cor: dc(p.varAnoTmaSeg), b: true }), c(F.fmtSeg(p.tmeSeg)), c(F.fmtSeg(p.anoTmeSeg)), c(fmtDelta(p.varAnoTmeSeg), { cor: dc(p.varAnoTmeSeg), b: true })]); });
+          if (ult && pn) { const c = (t, op) => CEL(t, Object.assign({ fill: FILL_TOT, b: true }, op)), vt = (a, b2) => F.isNum(a) && F.isNum(b2) ? a - b2 : null;
+            rows.push([c('OPERAÇÃO (consolidado)', { al: 'left' }), c(F.fmtSeg(pn.tmaSeg)), c(F.fmtSeg(ra.tmaSeg)), c(fmtDelta(vt(pn.tmaSeg, ra.tmaSeg)), { cor: dc(vt(pn.tmaSeg, ra.tmaSeg)) }), c(F.fmtSeg(pn.tmeSeg)), c(F.fmtSeg(ra.tmeSeg)), c(fmtDelta(vt(pn.tmeSeg, ra.tmeSeg)), { cor: dc(vt(pn.tmeSeg, ra.tmeSeg)) })]); }
+          s.addTable(rows, { x: 0.5, y: 1.65, w: 12.33, colW: [3.3, 1.5, 1.7, 1.2, 1.5, 1.9, 1.23], rowH: [0.34].concat(rows.slice(1).map(() => 0.28)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
+          s.addText('Média anual = ' + ra.rot + ' — ' + ra.meses.length + ' mês(es) com dados válidos antes da competência (meses futuros ou sem dados não entram, nem como zero). TMA/TME na metodologia do Dashboard Operacional (mesmo critério do módulo Indicadores). Vermelho = tempo acima da média anual; verde = abaixo. Postos sem histórico no ano: "—".', { x: 0.5, y: 6.5, w: 12.33, h: 0.45, fontFace: PDCA_FONT, fontSize: 8.5, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
         });
+      } else {
+        const s = slide('TMA e TME por posto — comparativo com a média anual', msg);
+        s.addText('Sem meses anteriores de ' + ano + ' com dados válidos para calcular a média anual de TMA/TME.', { x: 0.5, y: 3, w: 12.33, h: 0.6, fontFace: PDCA_FONT, fontSize: 15, italic: true, color: C.muted, align: 'center' });
       }
     }
     // — D. Evolução de senhas por posto —
@@ -33597,7 +33734,7 @@ function pdcaConstruirPptx(snap) {
           const head = [HDR('Posto', fs), HDR('Carga', fs)].concat(ms.map(m => HDR(F.fmtMes(m) + (m === ev.parcialComp ? '*' : ''), fs))).concat([HDR(V3 ? 'Acumulado*' : 'Total', fs), HDR('Média mês', fs), HDR('Média D.U', fs), HDR('Var. %', fs)]);
           const rows = [head];
           const linha = (r, op) => { const c = (t, o2) => CEL(t, Object.assign({ fs }, op, o2)); const vc = F.isNum(r.varPct) ? (r.varPct >= 0 ? C.green : C.red) : C.text;
-            return [c(F.nomePosto(r.posto), { al: 'left' }), c(F.isNum(r.carga) ? F.fmtN(r.carga, 0) + 'h' : '—')].concat(ms.map(m => c(r.porMes[m] != null ? F.fmtN(r.porMes[m]) : '—'))).concat([c(F.fmtN(r.total), { b: true }), c(F.fmtN(r.mediaMes, 0)), c(F.fmtN(r.mediaDU, 0)), c(F.isNum(r.varPct) ? F.fmtSinal(r.varPct, 1, '%') : '—', { cor: vc, b: true })]); };
+            return [c(F.nomePosto(r.posto) + (r.encerrado ? ' (encerrado)' : ''), { al: 'left' }), c(F.isNum(r.carga) ? F.fmtN(r.carga, 0) + 'h' : '—')].concat(ms.map(m => c(r.porMes[m] != null ? F.fmtN(r.porMes[m]) : '—'))).concat([c(F.fmtN(r.total), { b: true }), c(F.fmtN(r.mediaMes, 0)), c(F.fmtN(r.mediaDU, 0)), c(F.isNum(r.varPct) ? F.fmtSinal(r.varPct, 1, '%') : '—', { cor: vc, b: true })]); };
           pg.forEach((r, i) => rows.push(linha(r, { fill: zebra(i) })));
           if (ult) rows.push(linha(Object.assign({}, ev.totais, { posto: 'TOTAL', carga: null }), { fill: FILL_TOT, b: true }));
           s.addTable(rows, { x: 0.5, y: 1.65, w: wTab, colW: [cP, 0.6].concat(ms.map(() => mw)).concat([0.85, 0.85, 0.8, 0.85]), rowH: [0.34].concat(rows.slice(1).map(() => 0.29)), border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
@@ -33606,7 +33743,7 @@ function pdcaConstruirPptx(snap) {
         const cv = ev.rows.filter(r => F.isNum(r.varPct));
         if (cv.length >= 2) { const s = slide('Operação — Evolução de senhas por posto: destaques', 'Variação do ritmo diário de ' + F.fmtMes(d.comp) + (par() ? ' (parcial)' : '') + ' contra ' + ev.refRot);
           const altas = F.rank(cv.filter(r => r.varPct > 0), 'varPct', true).slice(0, 8), quedas = F.rank(cv.filter(r => r.varPct < 0), 'varPct', false).slice(0, 8);
-          const mkc = (arr, x, tit) => { if (!arr.length) { s.addShape(pres.shapes.RECTANGLE, { x, y: 1.58, w: 4.0, h: 3.6, fill: { color: C.bg }, line: { color: C.line, width: 0.75 } }); s.addText(tit + ': nenhum posto no período.', { x: x + 0.2, y: 2.9, w: 3.6, h: 0.8, fontFace: PDCA_FONT, fontSize: 12, italic: true, color: C.muted, align: 'center', valign: 'middle' }); return; } const r = arr.slice().reverse(), lo = Math.min(0, ...r.map(p => p.varPct)), hi = Math.max(0, ...r.map(p => p.varPct)), un = Math.max(1, Math.round((hi - lo) / 4 / 5) * 5); grafico(s, 'bar', r.map(p => F.nomePosto(p.posto)), [{ name: 'Variação (%)', values: r.map(p => p.varPct) }], x, 1.58, 4.0, 3.6, { titulo: tit, dir: 'bar', fmt: '+0.0"%";-0.0"%"', axisFmt: '0"%"', cores: r.map(p => p.varPct >= 0 ? C.green : C.red), catSize: 9, lblSize: 9, min: lo < 0 ? lo * 1.3 : 0, max: hi > 0 ? hi * 1.3 : 0, extra: { valAxisMajorUnit: un } }); };
+          const mkc = (arr, x, tit) => { if (!arr.length) { s.addShape(pres.shapes.RECTANGLE, { x, y: 1.58, w: 4.0, h: 3.6, fill: { color: C.bg }, line: { color: C.line, width: 0.75 } }); s.addText(tit + ': nenhum posto no período.', { x: x + 0.2, y: 2.9, w: 3.6, h: 0.8, fontFace: PDCA_FONT, fontSize: 12, italic: true, color: C.muted, align: 'center', valign: 'middle' }); return; } const r = arr.slice().reverse(), lo = Math.min(0, ...r.map(p => p.varPct)), hi = Math.max(0, ...r.map(p => p.varPct)), un = Math.max(1, Math.round((hi - lo) / 4 / 5) * 5); grafico(s, 'bar', r.map(p => F.nomePosto(p.posto)), [{ name: 'Variação (%)', values: r.map(p => p.varPct) }], x, 1.58, 4.0, 3.6, { titulo: tit, dir: 'bar', fmt: '+0.0"%";-0.0"%"', axisFmt: '0"%"', cores: r.map(p => p.varPct >= 0 ? C.green : C.red), catSize: 9, lblSize: 9, min: lo < 0 ? lo * 1.3 : 0, max: hi > 0 ? hi * 1.3 : 0, extra: { valAxisMajorUnit: un, catAxisLabelPos: 'low' } }); };
           mkc(altas, 0.5, 'Maiores altas no ritmo diário'); mkc(quedas, 4.65, 'Maiores quedas no ritmo diário');
           caixaAnalises(s, pegar('op', ['evolposto']), 8.8, 1.65, 4.03, 5.3, 'Análise');
           const ptot = ev.totais; if (ptot) kpi(s, 0.5, 5.3, 8.15, 1.1, V3 ? 'SENHAS ATENDIDAS — ' + F.fmtMes(d.comp).toUpperCase() : 'TOTAL DA OPERAÇÃO — SENHAS ATENDIDAS NO PERÍODO', V3 ? F.fmtN((ptot.porMes || {})[d.comp]) : F.fmtN(ptot.total), (V3 ? 'Acumulado dos meses exibidos (' + grafRot('op') + '): ' + F.fmtN(ptot.total) + '  ·  ' : '') + 'Média por dia útil: ' + F.fmtN(ptot.mediaDU, 0) + (F.isNum(ptot.varPct) ? '  ·  ritmo diário ' + F.fmtSinal(ptot.varPct, 1, '%') + ' vs. ' + ev.refRot : ''), F.isNum(ptot.varPct) && ptot.varPct < 0 ? C.red : C.navy2); }
@@ -33626,9 +33763,12 @@ function pdcaConstruirPptx(snap) {
     kpi(s, 6.5, 1.62, 2.9, 1.0, 'P.A.-DIAS ÚTEIS', F.fmtN(a.pad), (a.du == null ? '—' : a.du) + ' dia(s) útil(eis)' + (a.parcial ? ' cobertos' : ''), C.navy2);
     kpi(s, 9.5, 1.62, 3.33, 1.0, 'VS COMPETÊNCIA ANTERIOR', vp == null ? '—' : (vp > 0 ? '+' : vp < 0 ? '−' : '') + F.fmtN(Math.abs(vp), 1) + '%', p ? F.fmtMes(d.ant) + ': ' + F.fmtN(p.prod, 2) + (p.parcial ? ' (parcial)' : '') : 'sem dados na competência anterior', C.navy2);
     const sr = (o.serie || []).filter(x => F.isNum(x.prod));
-    if (sr.length) grafico(s, 'bar', sr.map(x => F.fmtMes(x.ref) + (x.parcial ? '*' : '')), [{ name: 'Produtividade', values: sr.map(x => x.prod) }], 0.5, 2.75, 6.0, 2.7, { titulo: 'Produtividade por mês (* parcial)', fmt: '0.00', axisFmt: '0.0', catSize: 9, lblSize: 9, min: 0 });
-    const pr = F.rank((o.postos || []).filter(x => F.isNum(x.prod)), 'prod').slice(0, 8).reverse();
-    if (pr.length) grafico(s, 'bar', pr.map(x => F.nomePosto(x.posto)), [{ name: 'Produtividade', values: pr.map(x => x.prod) }], 6.7, 2.75, 6.13, 2.7, { titulo: 'Postos com maior produtividade — ' + F.fmtMes(d.comp), dir: 'bar', fmt: '0.00', axisFmt: '0.0', catSize: 9, lblSize: 9, min: 0 });
+    if (sr.length) grafico(s, 'bar', sr.map(x => F.fmtMes(x.ref) + (x.parcial ? '*' : '')), [{ name: 'Produtividade', values: sr.map(x => x.prod) }], 0.5, 2.75, 4.55, 2.7, { titulo: 'Produtividade por mês (* parcial)', fmt: '0.00', axisFmt: '0.0', catSize: 9, lblSize: 9, min: 0 });
+    const pr = F.rank((o.postos || []).filter(x => F.isNum(x.prod)), 'prod', true).slice(0, 8).reverse();
+    if (pr.length) grafico(s, 'bar', pr.map(x => F.nomePosto(x.posto)), [{ name: 'Produtividade', values: pr.map(x => x.prod) }], 8.55, 2.75, 4.28, 2.7, { titulo: 'Postos com maior produtividade — ' + F.fmtMes(d.comp), dir: 'bar', fmt: '0.00', axisFmt: '0.0', catSize: 9, lblSize: 9, min: 0 });
+    { const cl = (o.clusters || []).filter(x => x.postos > 0 && F.isNum(x.prod));
+      if (cl.length) grafico(s, 'bar', cl.map(x => 'Carga ' + x.horas + 'h (' + x.postos + ')'), [{ name: 'Produtividade', values: cl.map(x => x.prod) }], 5.15, 2.75, 3.3, 2.7, { titulo: 'Produtividade por carga horária — ' + F.fmtMes(d.comp), fmt: '0.00', axisFmt: '0.0', catSize: 9, lblSize: 9, min: 0, cores: [C.navy2, C.blue, C.gold] });
+      else s.addText('Produtividade por carga horária: sem postos com Cluster cadastrado na competência.', { x: 5.15, y: 3.4, w: 3.3, h: 1.2, fontFace: PDCA_FONT, fontSize: 10, italic: true, color: C.muted, align: 'center', valign: 'middle' }); }
     caixaAnalises(s, pegar('prod', ['prod']), 0.5, 5.5, 12.33, 1.45, 'Análises');
   }
   if (d.grupos.ocorr && d.ocorr) {
@@ -33645,14 +33785,18 @@ function pdcaConstruirPptx(snap) {
     // — A. Visão geral —
     if (vz && vz.comp) { const k = vz.comp;
       const s = slide('CSAT — Visão geral', 'Resultado de ' + F.fmtMes(d.comp) + (par() ? ' (parcial)' : '') + ': nota ' + F.fmtN(k.nota, 2) + ' · meta ' + F.fmtN(M.csat, 2) + ' · ' + F.fmtN(k.pesq) + ' pesquisas' + (multi('csat') ? ' · gráficos: ' + perRot('csat') : ''));
-      const w = 1.7, g = 0.071, ycard = 1.6;
-      const cs = [['TOTAL DE PESQUISAS', F.fmtN(k.pesq), F.fmtMes(d.comp), C.navy2], ['NOTA MÉDIA CSAT', F.fmtN(k.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (k.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(k.nota, M.csat)], ['NOTA CORDIALIDADE', F.isNum(k.cord) ? F.fmtN(k.cord, 2) : 'n/d', 'quando disponível', C.navy2], ['POSTOS AVALIADOS', k.postosAval + '/' + vz.postosTotal, 'com pesquisa no mês', C.navy2],
+      const w = 1.48, g = 0.07, ycard = 1.6, dtC = c.det && c.det.comp, dtA = c.det && c.det.ano, resV = z => z && F.isNum(z.resol) ? F.fmtN(z.resol, 2) : 'n/d', resS = z => z && F.isNum(z.resol) ? 'pesquisas detalhadas: ' + F.fmtN(z.rN) : 'sem pesquisas detalhadas';
+      const cs = [['TOTAL DE PESQUISAS', F.fmtN(k.pesq), F.fmtMes(d.comp), C.navy2], ['NOTA MÉDIA CSAT', F.fmtN(k.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (k.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(k.nota, M.csat)], ['NOTA CORDIALIDADE', F.isNum(k.cord) ? F.fmtN(k.cord, 2) : 'n/d', 'quando disponível', C.navy2], ['RESOLUTIVIDADE', resV(dtC), resS(dtC), C.navy2], ['POSTOS AVALIADOS', k.postosAval + '/' + vz.postosTotal, 'com pesquisa no mês', C.navy2],
         ['PROMOTORES', F.fmtN(k.prom), F.fmtPct(k.pctProm, 1), C.green], ['NEUTROS', F.fmtN(k.neu), F.fmtPct(k.pctNeu, 1), C.amber], ['DETRATORES', F.fmtN(k.det), F.fmtPct(k.pctDet, 1), C.red]];
       cs.forEach((x, i) => kpi(s, 0.5 + i * (w + g), ycard, w, 0.98, x[0], x[1], x[2], x[3]));
       graficoCombo(s, rotMesP(ms), ms.map(m => c.serie[m].pesq), ms.map(m => c.serie[m].nota), 0.5, 2.7, 6.1, 2.75, { titulo: 'Histórico mensal — pesquisas e nota (meses selecionados)', lineMax: 5 });
       const an = vz.anual || [];
       if (an.length) graficoCombo(s, an.map(x => x.ano), an.map(x => x.pesq), an.map(x => x.nota), 6.73, 2.7, 6.1, 2.75, { titulo: 'Histórico anual — todos os dados', lineMax: 5 });
-      if (vz.ano) { const a = vz.ano; kpi(s, 0.5, 5.55, 1.95, 1.4, 'ACUMULADO ' + d.comp.slice(0, 4) + ' — PESQUISAS', F.fmtN(a.pesq), 'Jan a ' + F.fmtMes(d.comp), C.navy2); kpi(s, 2.55, 5.55, 1.95, 1.4, 'ACUMULADO — NOTA', F.fmtN(a.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (a.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(a.nota, M.csat)); kpi(s, 4.6, 5.55, 2.0, 1.4, 'ACUMULADO — CORDIALIDADE', F.isNum(a.cord) ? F.fmtN(a.cord, 2) : 'n/d', 'quando disponível', C.navy2); }
+      if (vz.ano) { const a = vz.ano, wa = 1.48, ga = 0.06, xa = i => 0.5 + i * (wa + ga);
+        kpi(s, xa(0), 5.55, wa, 1.4, 'ACUM. ' + d.comp.slice(0, 4) + ' — PESQ.', F.fmtN(a.pesq), 'Jan a ' + F.fmtMes(d.comp), C.navy2);
+        kpi(s, xa(1), 5.55, wa, 1.4, 'ACUM. — NOTA', F.fmtN(a.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (a.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(a.nota, M.csat));
+        kpi(s, xa(2), 5.55, wa, 1.4, 'ACUM. — CORDIALIDADE', F.isNum(a.cord) ? F.fmtN(a.cord, 2) : 'n/d', 'quando disponível', C.navy2);
+        kpi(s, xa(3), 5.55, wa, 1.4, 'ACUM. — RESOLUTIV.', resV(dtA), resS(dtA), C.navy2); }
       caixaAnalises(s, pegar('csat', ['nota', 'visao']), 6.73, 5.55, 6.1, 1.4, null); }
     // — B. Postos IASC (configuração oficial vigente do módulo) —
     if (c.iasc && c.iasc.total) { const ia = c.iasc, tot = ia.total, ms2 = ia.meses.filter(m => ia.linhas.some(l => l.porMes[m]));
@@ -33670,47 +33814,82 @@ function pdcaConstruirPptx(snap) {
       const yA = Math.max(4.1, 1.65 + 0.34 + rh * ia.linhas.length + 0.2), hA = 6.95 - yA, sv = ia.serie.filter(x => ms2.includes(x.mes));
       if (hA >= 2.2 && sv.length) { graficoCombo(s, sv.map(x => F.fmtMes(x.mes)), sv.map(x => x.pesq), sv.map(x => x.nota), 0.5, yA, 6.1, hA, { titulo: 'Postos IASC — pesquisas e nota por mês', lineMax: 5 }); caixaAnalises(s, pegar('csat', ['iasc']), 6.73, yA, 6.1, hA, 'Destaques e desvios'); }
       else caixaAnalises(s, pegar('csat', ['iasc']), 0.5, yA, 12.33, hA, 'Destaques e desvios'); }
-    // — C. Resultado por supervisor (um slide por supervisor) —
-    (c.supSlides || []).forEach(sp => { const tot = sp.total, ms3 = SEL('csat').filter(m => sp.linhas.some(l => l.porMes[m]) || m === d.comp);
-      const s = slide('CSAT — Supervisor ' + sp.sup + ' · ' + perRot('csat'), 'Resultado por posto e evolução mensal de volume e nota');
-      kpi(s, 0.5, 1.6, 2.95, 0.95, 'PESQUISAS', F.fmtN(tot.pesq), perRot('csat'), C.navy2); kpi(s, 3.55, 1.6, 2.95, 0.95, 'NOTA MÉDIA — ' + F.fmtMes(d.comp).toUpperCase(), F.fmtN(tot.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (tot.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(tot.nota, M.csat));
-      kpi(s, 6.6, 1.6, 2.95, 0.95, 'ACUMULADO ' + d.comp.slice(0, 4), sp.ano ? F.fmtN(sp.ano.nota, 2) : 'n/d', sp.ano ? F.fmtN(sp.ano.pesq) + ' pesquisas · ' + (sp.ano.nota >= M.csat ? 'meta atingida' : 'abaixo da meta') : '', sp.ano ? corMeta(sp.ano.nota, M.csat) : C.muted);
-      kpi(s, 9.65, 1.6, 3.18, 0.95, 'POSTOS AVALIADOS', sp.postosAval + '/' + sp.postosTotal, 'com pesquisa em ' + F.fmtMes(d.comp), C.navy2);
-      const nM = Math.max(1, ms3.length), linhas = sp.linhas.slice().sort((a, b) => b.pesq - a.pesq), rh = Math.min(0.3, 3.95 / Math.max(1, linhas.length)), fs = (nM > 8 || rh < 0.26) ? 7.5 : nM > 6 ? 8 : 9, wT = nM > 8 ? 8.4 : 8.2, mw = (wT - 3.2) / nM;
-      const rows = [[HDR('#', fs), HDR('Posto', fs)].concat(ms3.map(m => HDR(F.fmtMes(m), fs))).concat([HDR('Pesq. ' + mesCurto, fs), HDR('Nota ' + mesCurto, fs)])];
-      linhas.forEach((l, i) => { const fill = zebra(i);
-        rows.push([CEL(i + 1, { fs, fill }), CEL(F.nomePosto(l.posto), { al: 'left', fs, fill, b: true })].concat(ms3.map(m => { const v = l.porMes[m]; return v ? CEL(v.pesq + 'p ' + F.fmtN(v.nota, 2), { fs, fill, cor: corMeta(v.nota, M.csat), b: true }) : CEL('—', { fs, fill, cor: C.grey }); })).concat([CEL(l.pesq ? F.fmtN(l.pesq) : '—', { fs, fill, b: true }), CEL(F.isNum(l.nota) ? F.fmtN(l.nota, 2) : '—', { fs, fill, b: true, cor: corMeta(l.nota, M.csat) })])); });
-      s.addTable(rows, { x: 0.5, y: 2.68, w: wT, colW: [0.4, 1.6].concat(ms3.map(() => mw)).concat([0.6, 0.6]), rowH: [0.3].concat(rows.slice(1).map(() => rh)), margin: [1, 3, 1, 3], border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
-      const sv = sp.serie.filter(x => ms3.includes(x.mes) || true);
-      const xg = 0.5 + wT + 0.15, wg = 12.83 - xg;
-      graficoCombo(s, sv.map(x => F.fmtMes(x.mes)), sv.map(x => x.pesq), sv.map(x => x.nota), xg, 2.68, wg, 2.5, { titulo: 'Evolução — pesquisas e nota', lineMax: 5 });
-      caixaAnalises(s, pegar('csat', ['sup:' + sp.key]), xg, 5.25, wg, 1.7, 'Destaques gerenciais'); });
-    { const s = slide('CSAT — Desempenho por posto e supervisor', c.postos.filter(p => p.nota < M.csat).length + ' de ' + c.postos.length + ' postos abaixo da meta de ' + F.fmtN(M.csat, 2) + (multi('csat') ? ' · período ' + perRot('csat') : ''));
-      const pr = F.rank(c.postos, 'nota', false).slice(0, 14).reverse();
-      grafico(s, 'bar', pr.map(p => F.nomePosto(p.posto)), [{ name: 'Nota', values: pr.map(p => p.nota) }], 0.5, 1.6, 5.6, 5.3, { titulo: 'Menores notas por posto', dir: 'bar', fmt: '0.00', catSize: 9, cores: cores(pr.map(p => p.nota), M.csat), min: Math.floor((Math.min(...pr.map(p => p.nota), M.csat) - 0.2) * 10) / 10, max: 5, axisFmt: '0.0' });
-      const sp = F.rank(c.supervisores || [], 'nota', false);
-      if (sp.length) grafico(s, 'bar', sp.map(x => x.sup), [{ name: 'Nota', values: sp.map(x => x.nota) }], 6.25, 1.6, 6.58, 2.45, { titulo: 'Nota por supervisor', fmt: '0.00', cores: cores(sp.map(x => x.nota), M.csat), min: Math.floor((Math.min(...sp.map(x => x.nota), M.csat) - 0.2) * 10) / 10, max: 5, axisFmt: '0.0', lblSize: 9, catSize: 9 });
-      caixaAnalises(s, pegar('csat', ['postos', 'supervisor']), 6.25, sp.length ? 4.15 : 1.65, 6.58, sp.length ? 2.75 : 5.2, null); }
+    // — C. Resultado por supervisão (um slide por supervisão, com TODOS os seus postos) —
+    (c.supSlides || []).forEach(sp => { const tot = sp.total, dt = sp.det || {}, dC = dt.comp, dA = dt.ano, ano = d.comp.slice(0, 4), mc = F.fmtMes(d.comp);
+      const s = slide('CSAT — Supervisor ' + sp.sup + ' · ' + mc + (par() ? ' (parcial)' : ''), 'Resultado por posto — mês e acumulado de ' + ano + ' · meta CSAT ' + F.fmtN(M.csat, 2) + ' · ' + sp.postosAval + ' de ' + sp.postosTotal + ' postos com pesquisa no mês');
+      const nv = z => z && F.isNum(z.nota) ? F.fmtN(z.nota, 2) : 'n/d', rv = z => z && F.isNum(z.resol) ? F.fmtN(z.resol, 2) : 'n/d', cv = z => z && F.isNum(z.cord) ? F.fmtN(z.cord, 2) : 'n/d';
+      const cw = 1.48, cg = 0.07, cx = i => 0.5 + i * (cw + cg), ch = 0.92, ya = sp.ano || null;
+      kpi(s, cx(0), 1.6, cw, ch, 'PESQUISAS — MÊS', F.fmtN(tot.pesq), mc, C.navy2);
+      kpi(s, cx(1), 1.6, cw, ch, 'NOTA CSAT — MÊS', F.fmtN(tot.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (tot.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(tot.nota, M.csat));
+      kpi(s, cx(2), 1.6, cw, ch, 'PESQUISAS — ' + ano, ya ? F.fmtN(ya.pesq) : 'n/d', 'acumulado do ano', C.navy2);
+      kpi(s, cx(3), 1.6, cw, ch, 'NOTA CSAT — ' + ano, ya ? F.fmtN(ya.nota, 2) : 'n/d', ya ? 'Meta ' + F.fmtN(M.csat, 2) + (ya.nota >= M.csat ? ' ✓' : ' ✗') : '', ya ? corMeta(ya.nota, M.csat) : C.muted);
+      kpi(s, cx(4), 1.6, cw, ch, 'CORDIALIDADE — MÊS', cv(tot), 'quando disponível', C.navy2);
+      kpi(s, cx(5), 1.6, cw, ch, 'RESOLUTIV. — MÊS', rv(dC), dC && F.isNum(dC.resol) ? 'pesq. detalhadas: ' + F.fmtN(dC.rN) : 'sem detalhe', C.navy2);
+      kpi(s, cx(6), 1.6, cw, ch, 'CORDIAL. — ' + ano, cv(ya), 'acumulado do ano', C.navy2);
+      kpi(s, cx(7), 1.6, cw, ch, 'RESOLUTIV. — ' + ano, rv(dA), dA && F.isNum(dA.resol) ? 'pesq. detalhadas: ' + F.fmtN(dA.rN) : 'sem detalhe', C.navy2);
+      const anoMap = {}; (sp.anoLinhas || []).forEach(l => { anoMap[l.posto] = l; });
+      const linhas = sp.linhas.map(l => ({ posto: l.posto, pm: l.pesq || 0, nm: l.nota, pa: (anoMap[l.posto] || {}).pesq || 0, na: (anoMap[l.posto] || {}).nota })).sort((a, b) => (F.isNum(a.nm) ? a.nm : 99) - (F.isNum(b.nm) ? b.nm : 99) || a.posto.localeCompare(b.posto, 'pt-BR'));
+      const rh = Math.min(0.28, 3.5 / (linhas.length + 1)), fs = rh < 0.26 ? 9 : 10;
+      const rows = [[HDR('Posto', fs), HDR('Pesquisas do mês', fs), HDR('Nota CSAT do mês', fs), HDR('Pesquisas acum. ' + ano, fs), HDR('Nota CSAT acum. ' + ano, fs)]];
+      linhas.forEach((l, i) => { const fill = zebra(i), c2 = (t, o2) => CEL(t, Object.assign({ fill, fs }, o2));
+        rows.push([c2(F.nomePosto(l.posto), { al: 'left', b: true }), c2(l.pm ? F.fmtN(l.pm) : '—'), c2(F.isNum(l.nm) ? F.fmtN(l.nm, 2) : '—', { cor: F.isNum(l.nm) ? corMeta(l.nm, M.csat) : C.grey, b: true }), c2(l.pa ? F.fmtN(l.pa) : '—'), c2(F.isNum(l.na) ? F.fmtN(l.na, 2) : '—', { cor: F.isNum(l.na) ? corMeta(l.na, M.csat) : C.grey, b: true })]); });
+      { const ct = (t, o2) => CEL(t, Object.assign({ fill: FILL_TOT, fs, b: true }, o2));
+        rows.push([ct('TOTAL DA SUPERVISÃO', { al: 'left' }), ct(F.fmtN(tot.pesq)), ct(F.fmtN(tot.nota, 2)), ct(ya ? F.fmtN(ya.pesq) : '—'), ct(ya ? F.fmtN(ya.nota, 2) : '—')]); }
+      s.addTable(rows, { x: 0.5, y: 2.68, w: 7.4, colW: [2.6, 1.2, 1.2, 1.2, 1.2], rowH: [0.34].concat(rows.slice(1).map(() => rh)), margin: [1, 4, 1, 4], border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
+      s.addText('Nota acumulada ponderada pelo nº de pesquisas. "—" = posto sem pesquisa no período. Cordialidade/Resolutividade: pesquisas individuais do recorte.', { x: 0.5, y: 6.74, w: 7.4, h: 0.26, fontFace: PDCA_FONT, fontSize: 8, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
+      const sv = sp.serie.filter(z => ms.includes(z.mes) || z.mes === d.comp);
+      graficoCombo(s, sv.map(z => F.fmtMes(z.mes)), sv.map(z => z.pesq), sv.map(z => z.nota), 8.05, 2.68, 4.78, 2.4, { titulo: 'Evolução — pesquisas e nota', lineMax: 5 });
+      caixaAnalises(s, pegar('csat', ['sup:' + sp.key]), 8.05, 5.15, 4.78, 1.8, 'Destaques gerenciais'); });
+    // (slide 'CSAT — Desempenho por posto e supervisor' removido da geração por decisão da gestão)
   }
 
-  if (snap.aeDocs && snap.aeDocs.csat && d.grupos.csat && d.csat) aePdcaAddSlides({ pres, slide, kpi, grafico, HDR, CEL, zebra, C }, snap.aeDocs.csat, 'csat');
+  if (d.grupos.csat && d.csat) { curMod = 'csat'; pdcaSlideCsatAbaixoMeta({ pres, slide, HDR, CEL, zebra, C }, d); }
 
   // ═════ POS ═════
   curMod = 'pos';
   if (d.grupos.pos && d.pos) {
     const p = d.pos, ms = SEL('pos').filter(m => p.serie[m]), f = par() && (MIx('pos') ? MIx('pos').f : d.fatorJornada) < 1 ? (MIx('pos') ? MIx('pos').f : d.fatorJornada) : 1;
     const refPct = f < 1 ? (p.atual.meta > 0 ? p.atual.valor / (p.atual.meta * f) * 100 : null) : p.atual.pct;
-    { const s = slide('POS — Volume negociado e atingimento de meta', F.fmtRS(p.atual.valor) + ' negociados · ' + F.fmtPct(p.atual.pct, 1) + ' da meta mensal' + (f < 1 ? ' · ' + F.fmtPct(refPct, 1) + ' da meta proporcional à jornada' : ''));
-      grafico(s, 'bar', rotMesP(ms), [{ name: 'Resultado (R$ mil)', values: ms.map(m => p.serie[m].valor / 1000) }, { name: 'Meta cadastrada (R$ mil)', values: ms.map(m => p.serie[m].meta / 1000) }], 0.5, 1.6, 7.8, 5.3, { titulo: 'Resultado x meta mensal (R$ mil)', cores: [C.navy2, C.gold], lblSize: 9, gap: 40 });
-      if (f < 1) { kpi(s, 8.5, 1.65, 4.33, 1.1, 'Meta proporcional à jornada (' + (MIx('pos') ? MIx('pos').duDec + '/' + MIx('pos').duTotal : d.duDec + '/' + d.duTotal) + ' dias úteis)', F.fmtRS(p.atual.meta * f), 'Atingimento proporcional: ' + F.fmtPct(refPct, 1), refPct >= 100 ? C.green : C.red); }
-      caixaAnalises(s, pegar('pos', ['resumo']), 8.5, f < 1 ? 2.9 : 1.65, 4.33, f < 1 ? 4.0 : 5.2, 'Análise'); }
+    { const evs = (p.evolucao || []).filter(x => x.valor != null), sup = p.supervisores, qA = sup ? sup.total.qtd : null, parc = par(), ano = d.comp.slice(0, 4), mb = F.fmtMes(d.comp) + (parc ? ' (parcial)' : '');
+      const s = slide('POS — Volume negociado e evolução mensal', F.fmtRS(p.atual.valor) + ' negociados em ' + mb + (F.isNum(qA) ? ' · ' + F.fmtN(qA) + ' transações' : ''));
+      if (evs.length) {
+        const lab = rotMesP(evs.map(x => x.mes)), vv = evs.map(x => x.valor / 1000), qq = evs.map(x => x.qtd), mxV = Math.max(1, ...vv), mxQ = Math.max(1, ...qq.filter(v => v != null));
+        const lb = Math.max(7, Math.min(9, Math.floor(7.6 / Math.max(1, lab.length) * 72 / 5.2)));
+        s.addChart([
+          { type: pres.charts.BAR, data: [{ name: 'Valor negociado (R$ mil)', labels: lab, values: vv }], options: { chartColors: lab.map(l => /parcial/.test(l) ? C.orange : C.navy2), barGapWidthPct: 45, showValue: true, dataLabelPosition: 'inEnd', dataLabelColor: C.white, dataLabelFontSize: lb, dataLabelFontFace: PDCA_FONT, dataLabelFormatCode: '#,##0' } },
+          { type: pres.charts.LINE, data: [{ name: 'Transações (qtd)', labels: lab, values: qq }], options: { chartColors: [C.gold], secondaryValAxis: true, secondaryCatAxis: true, lineSize: 2.5, lineDataSymbolSize: 7, showValue: true, dataLabelPosition: 't', dataLabelColor: '8A6D00', dataLabelFontSize: lb, dataLabelFontFace: PDCA_FONT, dataLabelFormatCode: '#,##0' } }
+        ], { x: 0.5, y: 1.6, w: 7.6, h: 3.5, showLegend: true, legendPos: 'b', legendFontSize: 9, legendFontFace: PDCA_FONT, showTitle: true, title: 'Evolução mensal — valor negociado (R$ mil) e nº de transações', titleFontSize: 12, titleFontFace: PDCA_FONT, titleColor: C.navy, titleBold: true,
+          valAxes: [{ showValAxisTitle: false, valAxisMinVal: 0, valAxisMaxVal: Math.ceil(mxV * 1.25), valAxisLabelFontSize: 9, valAxisLabelColor: C.muted, valAxisLabelFormatCode: '#,##0', valGridLine: { color: 'E5E7EB', size: 0.5 } },
+                    { showValAxisTitle: false, valAxisMinVal: 0, valAxisMaxVal: Math.ceil(mxQ * 1.25), valAxisLabelFontSize: 9, valAxisLabelColor: '8A6D00', valAxisLabelFormatCode: '#,##0', valGridLine: { style: 'none' } }],
+          catAxes: [{ catAxisLabelFontSize: 9, catAxisLabelFontFace: PDCA_FONT, catAxisLabelColor: C.text }, { catAxisHidden: true }] });
+      } else s.addText('Sem dados de POS nos meses selecionados.', { x: 0.5, y: 3, w: 7.6, h: 0.5, fontFace: PDCA_FONT, fontSize: 14, italic: true, color: C.muted, align: 'center' });
+      // card: mês × média mensal do ano
+      { const mA = p.mediaAnoV, proj = F.isNum(p.atual.projecao) ? p.atual.projecao : null, base = parc ? proj : p.atual.valor, ok = !!(mA && mA.valor > 0 && F.isNum(base)), dif = ok ? base - mA.valor : null, dp = ok ? dif / mA.valor * 100 : null, mi = MIx('pos');
+        s.addShape(pres.shapes.RECTANGLE, { x: 8.3, y: 1.6, w: 4.53, h: 1.9, fill: { color: C.white }, line: { color: C.line, width: 0.75 } });
+        s.addShape(pres.shapes.RECTANGLE, { x: 8.3, y: 1.6, w: 0.07, h: 1.9, fill: { color: C.navy2 }, line: { color: C.navy2 } });
+        const L = (t, v, cor) => [{ text: t + '  ', options: { fontSize: 10, color: C.muted, fontFace: PDCA_FONT } }, { text: v, options: { fontSize: 12, bold: true, color: cor || C.navy, fontFace: PDCA_FONT, breakLine: true } }];
+        const runs = [{ text: 'MÊS × MÉDIA MENSAL DO ANO', options: { fontSize: 10, bold: true, color: C.muted, fontFace: PDCA_FONT, breakLine: true } }]
+          .concat(L('Valor de ' + mb + ':', F.fmtRS(p.atual.valor)))
+          .concat(mA ? L('Média mensal de ' + ano + ':', F.fmtRS(mA.valor)).concat([{ text: '(' + F.fmtPeriodo(mA.meses) + ' · ' + mA.meses.length + ' mês(es) fechado(s) com dados)', options: { fontSize: 8.5, italic: true, color: C.muted, fontFace: PDCA_FONT, breakLine: true } }]) : L('Média mensal de ' + ano + ':', 'sem meses anteriores com dados'))
+          .concat(parc && proj != null ? L('Ritmo proporcional (' + (mi ? mi.duDec + '/' + mi.duTotal : '') + ' dias úteis):', F.fmtRS(proj)) : [])
+          .concat(ok ? L('Diferença' + (parc ? ' do ritmo proporcional' : '') + ':', (dif >= 0 ? '+' : '−') + F.fmtRS(Math.abs(dif)) + ' (' + F.fmtSinal(dp, 1, '%') + ')', dif >= 0 ? C.green : C.red)
+                       : L('Comparação:', parc ? 'indisponível até o fechamento do mês' : 'indisponível (sem média do ano)', C.muted));
+        s.addText(runs, { x: 8.5, y: 1.66, w: 4.25, h: 1.93, valign: 'top', margin: 0, paraSpaceAfter: 3 }); }
+      // pizza: participação por supervisão no mês
+      const ps = ((sup && sup.linhas) || []).filter(x => x.valor > 0);
+      if (ps.length) s.addChart(pres.charts.PIE, [{ name: 'Valor negociado', labels: ps.map(x => x.sup), values: ps.map(x => x.valor) }], { x: 8.3, y: 3.6, w: 4.53, h: 3.35, showPercent: true, showLabel: false, showValue: false, showLegend: true, legendPos: 'b', legendFontSize: 10, legendFontFace: PDCA_FONT,
+        dataLabelColor: C.white, dataLabelFontSize: 11, dataLabelFontBold: true, dataLabelFontFace: PDCA_FONT, dataLabelFormatCode: '0.0%', dataLabelPosition: 'inEnd', chartColors: [C.navy2, C.orange, C.blue, C.grey], showTitle: true, title: 'Valor negociado por supervisão — ' + F.fmtMes(d.comp), titleFontSize: 12, titleFontFace: PDCA_FONT, titleColor: C.navy, titleBold: true });
+      const it = [{ id: 'p23a', tipo: 'fato', texto: F.fmtRS(p.atual.valor) + ' negociados em ' + mb + (F.isNum(qA) ? ', em ' + F.fmtN(qA) + ' transações' : '') + '.' }];
+      if (evs.length > 1) { const mx = evs.reduce((a, z) => z.valor > a.valor ? z : a), mn = evs.reduce((a, z) => z.valor < a.valor ? z : a); it.push({ id: 'p23b', tipo: 'fato', texto: 'No período exibido (' + grafRot('pos') + '), o maior valor foi em ' + F.fmtMes(mx.mes) + ' (' + F.fmtRS(mx.valor) + ') e o menor em ' + F.fmtMes(mn.mes) + ' (' + F.fmtRS(mn.valor) + (/parcial/.test(lblAtual(mn.mes, 'pos')) ? ', mês parcial' : '') + ').' }); }
+      if (ps.length) it.push({ id: 'p23c', tipo: 'fato', texto: 'Participação por supervisão em ' + F.fmtMes(d.comp) + ': ' + ps.map(x => x.sup + ' ' + F.fmtPct(x.pct, 1) + ' (' + F.fmtRS(x.valor) + ')').join('; ') + '.' });
+      caixaAnalises(s, it, 0.5, 5.2, 7.6, 1.75, 'Análise'); }
     { const s = slide('POS — Ranking dos postos', 'Atingimento da meta cadastrada' + (f < 1 ? ' (proporcional à jornada no mês parcial)' : '') + ', por posto' + (multi('pos') ? ' · período ' + perRot('pos') : ''));
       const lst = F.rank((p.postos || []).filter(x => x.meta > 0).map(x => ({ ...x, ref: x.pctRef != null ? x.pctRef : x.valor / (x.meta * f) * 100 })), 'ref', true), top = lst.slice(0, 16).reverse();
       grafico(s, 'bar', top.map(x => F.nomePosto(x.posto)), [{ name: 'Atingimento (%)', values: top.map(x => x.ref) }], 0.5, 1.6, 7.4, 5.3, { titulo: 'Atingimento (%) — verde ≥ 100%', dir: 'bar', fmt: '0"%"', axisFmt: '0"%"', catSize: 9, lblSize: 9, cores: cores(top.map(x => x.ref), 100) });
       caixaAnalises(s, pegar('pos', ['ranking']), 8.1, 1.65, 4.73, 5.2, 'Análise'); }
   }
 
-  if (snap.aeDocs && snap.aeDocs.pos && d.grupos.pos && d.pos) aePdcaAddSlides({ pres, slide, kpi, grafico, HDR, CEL, zebra, C }, snap.aeDocs.pos, 'pos');
+  if (snap.aeDocs && snap.aeDocs.pos && d.grupos.pos && d.pos) aePdcaAddSlides({ pres, slide, kpi, grafico, HDR, CEL, zebra, C, posSup: () => pdcaSlidePosSup({ pres, slide, HDR, CEL, zebra, C }, d) }, snap.aeDocs.pos, 'pos');
 
   // ═════ LIGAÇÃO NOVA ═════
   curMod = 'ln';
@@ -36133,7 +36312,11 @@ function pdcaProdColetar(comp, ant, anoMeses) {
     const a = prdAgg(ctx, [k], [comp]), b = ctx.idx[k][ant] ? prdAgg(ctx, [k], [ant]) : null;
     return { posto: prdNomeExib(k), sen: a.sen, pad: a.pad, prod: a.prod, prodAnt: b ? b.prod : null };
   }).filter(x => x.prod != null && isFinite(x.prod));
-  return { atual, ant: resumo(ant), serie, postos };
+  const reg = prdRegistro(), clusters = PRD_CLUSTER_CARDS.map(cl => {
+    const ps = reg.filter(o => o.cluster === cl).map(o => o.canon).filter(k => ctx.idx[k] && ctx.idx[k][comp]), a = ps.length ? prdAgg(ctx, ps, [comp]) : null;
+    return { cl, horas: parseInt(cl), postos: ps.length, sen: a ? a.sen : null, pad: a ? a.pad : null, prod: a && a.prod != null && isFinite(a.prod) ? a.prod : null };
+  }), semCluster = ks.filter(k => ctx.idx[k][comp] && !reg.some(o => o.canon === k && o.cluster)).length;
+  return { atual, ant: resumo(ant), serie, postos, clusters, semCluster };
 }
 
 </script>
