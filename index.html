@@ -33816,30 +33816,46 @@ function pdcaConstruirPptx(snap) {
       else caixaAnalises(s, pegar('csat', ['iasc']), 0.5, yA, 12.33, hA, 'Destaques e desvios'); }
     // — C. Resultado por supervisão (um slide por supervisão, com TODOS os seus postos) —
     (c.supSlides || []).forEach(sp => { const tot = sp.total, dt = sp.det || {}, dC = dt.comp, dA = dt.ano, ano = d.comp.slice(0, 4), mc = F.fmtMes(d.comp);
-      const s = slide('CSAT — Supervisor ' + sp.sup + ' · ' + mc + (par() ? ' (parcial)' : ''), 'Resultado por posto — mês e acumulado de ' + ano + ' · meta CSAT ' + F.fmtN(M.csat, 2) + ' · ' + sp.postosAval + ' de ' + sp.postosTotal + ' postos com pesquisa no mês');
       const nv = z => z && F.isNum(z.nota) ? F.fmtN(z.nota, 2) : 'n/d', rv = z => z && F.isNum(z.resol) ? F.fmtN(z.resol, 2) : 'n/d', cv = z => z && F.isNum(z.cord) ? F.fmtN(z.cord, 2) : 'n/d';
-      const cw = 1.48, cg = 0.07, cx = i => 0.5 + i * (cw + cg), ch = 0.92, ya = sp.ano || null;
-      kpi(s, cx(0), 1.6, cw, ch, 'PESQUISAS — MÊS', F.fmtN(tot.pesq), mc, C.navy2);
-      kpi(s, cx(1), 1.6, cw, ch, 'NOTA CSAT — MÊS', F.fmtN(tot.nota, 2), 'Meta ' + F.fmtN(M.csat, 2) + (tot.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(tot.nota, M.csat));
-      kpi(s, cx(2), 1.6, cw, ch, 'PESQUISAS — ' + ano, ya ? F.fmtN(ya.pesq) : 'n/d', 'acumulado do ano', C.navy2);
-      kpi(s, cx(3), 1.6, cw, ch, 'NOTA CSAT — ' + ano, ya ? F.fmtN(ya.nota, 2) : 'n/d', ya ? 'Meta ' + F.fmtN(M.csat, 2) + (ya.nota >= M.csat ? ' ✓' : ' ✗') : '', ya ? corMeta(ya.nota, M.csat) : C.muted);
-      kpi(s, cx(4), 1.6, cw, ch, 'CORDIALIDADE — MÊS', cv(tot), 'quando disponível', C.navy2);
-      kpi(s, cx(5), 1.6, cw, ch, 'RESOLUTIV. — MÊS', rv(dC), dC && F.isNum(dC.resol) ? 'pesq. detalhadas: ' + F.fmtN(dC.rN) : 'sem detalhe', C.navy2);
-      kpi(s, cx(6), 1.6, cw, ch, 'CORDIAL. — ' + ano, cv(ya), 'acumulado do ano', C.navy2);
-      kpi(s, cx(7), 1.6, cw, ch, 'RESOLUTIV. — ' + ano, rv(dA), dA && F.isNum(dA.resol) ? 'pesq. detalhadas: ' + F.fmtN(dA.rN) : 'sem detalhe', C.navy2);
-      const anoMap = {}; (sp.anoLinhas || []).forEach(l => { anoMap[l.posto] = l; });
-      const linhas = sp.linhas.map(l => ({ posto: l.posto, pm: l.pesq || 0, nm: l.nota, pa: (anoMap[l.posto] || {}).pesq || 0, na: (anoMap[l.posto] || {}).nota })).sort((a, b) => (F.isNum(a.nm) ? a.nm : 99) - (F.isNum(b.nm) ? b.nm : 99) || a.posto.localeCompare(b.posto, 'pt-BR'));
-      const rh = Math.min(0.28, 3.5 / (linhas.length + 1)), fs = rh < 0.26 ? 9 : 10;
-      const rows = [[HDR('Posto', fs), HDR('Pesquisas do mês', fs), HDR('Nota CSAT do mês', fs), HDR('Pesquisas acum. ' + ano, fs), HDR('Nota CSAT acum. ' + ano, fs)]];
-      linhas.forEach((l, i) => { const fill = zebra(i), c2 = (t, o2) => CEL(t, Object.assign({ fill, fs }, o2));
-        rows.push([c2(F.nomePosto(l.posto), { al: 'left', b: true }), c2(l.pm ? F.fmtN(l.pm) : '—'), c2(F.isNum(l.nm) ? F.fmtN(l.nm, 2) : '—', { cor: F.isNum(l.nm) ? corMeta(l.nm, M.csat) : C.grey, b: true }), c2(l.pa ? F.fmtN(l.pa) : '—'), c2(F.isNum(l.na) ? F.fmtN(l.na, 2) : '—', { cor: F.isNum(l.na) ? corMeta(l.na, M.csat) : C.grey, b: true })]); });
-      { const ct = (t, o2) => CEL(t, Object.assign({ fill: FILL_TOT, fs, b: true }, o2));
-        rows.push([ct('TOTAL DA SUPERVISÃO', { al: 'left' }), ct(F.fmtN(tot.pesq)), ct(F.fmtN(tot.nota, 2)), ct(ya ? F.fmtN(ya.pesq) : '—'), ct(ya ? F.fmtN(ya.nota, 2) : '—')]); }
-      s.addTable(rows, { x: 0.5, y: 2.68, w: 7.4, colW: [2.6, 1.2, 1.2, 1.2, 1.2], rowH: [0.34].concat(rows.slice(1).map(() => rh)), margin: [1, 4, 1, 4], border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
-      s.addText('Nota acumulada ponderada pelo nº de pesquisas. "—" = posto sem pesquisa no período. Cordialidade/Resolutividade: pesquisas individuais do recorte.', { x: 0.5, y: 6.74, w: 7.4, h: 0.26, fontFace: PDCA_FONT, fontSize: 8, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
-      const sv = sp.serie.filter(z => ms.includes(z.mes) || z.mes === d.comp);
-      graficoCombo(s, sv.map(z => F.fmtMes(z.mes)), sv.map(z => z.pesq), sv.map(z => z.nota), 8.05, 2.68, 4.78, 2.4, { titulo: 'Evolução — pesquisas e nota', lineMax: 5 });
-      caixaAnalises(s, pegar('csat', ['sup:' + sp.key]), 8.05, 5.15, 4.78, 1.8, 'Destaques gerenciais'); });
+      const ya = sp.ano || null, anoMap = {}; (sp.anoLinhas || []).forEach(l => { anoMap[l.posto] = l; });
+      const MC = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'], mm = i => ano + '-' + String(i + 1).padStart(2, '0');
+      const linhas = sp.linhas.map(l => ({ posto: l.posto, pm: (anoMap[l.posto] || {}).porMes || {}, pa: (anoMap[l.posto] || {}).pesq || 0, na: (anoMap[l.posto] || {}).nota })).sort((a, b) => a.posto.localeCompare(b.posto, 'pt-BR'));
+      const totM = {}; linhas.forEach(l => Object.keys(l.pm).forEach(m => { const t = totM[m] || (totM[m] = { pesq: 0, soma: 0 }); t.pesq += l.pm[m].pesq; t.soma += l.pm[m].pesq * l.pm[m].nota; }));
+      [[0, 12]].forEach(([i0, i1], parte) => {
+        const s = slide('CSAT — Supervisor ' + sp.sup + ' · ' + mc + (par() ? ' (parcial)' : '') + '', 'Pesquisas e nota CSAT por posto, mês a mês de ' + ano + ' · meta CSAT ' + F.fmtN(M.csat, 2) + ' · ' + sp.postosAval + ' de ' + sp.postosTotal + ' postos com pesquisa em ' + mc);
+        const cw = 1.5, cg = 0.0471, cx = i => 0.4 + i * (cw + cg), ch = 0.62, ycc = 1.5;
+        const cc = (i, lab, val, sub, cor) => { cor = cor || C.navy2;
+          s.addShape(pres.shapes.RECTANGLE, { x: cx(i), y: ycc, w: cw, h: ch, fill: { color: C.white }, line: { color: C.line, width: 0.75 } });
+          s.addShape(pres.shapes.RECTANGLE, { x: cx(i), y: ycc, w: 0.06, h: ch, fill: { color: cor }, line: { color: cor } });
+          s.addText([{ text: lab, options: { fontSize: 7.5, bold: true, color: C.muted, fontFace: PDCA_FONT, breakLine: true } }, { text: val, options: { fontSize: 15, bold: true, color: cor, fontFace: PDCA_FONT } }, { text: '  ' + sub, options: { fontSize: 7, color: C.muted, fontFace: PDCA_FONT } }], { x: cx(i) + 0.1, y: ycc + 0.02, w: cw - 0.12, h: ch - 0.04, valign: 'middle', margin: 0, fit: 'shrink' }); };
+        cc(0, 'PESQUISAS — MÊS', F.fmtN(tot.pesq), mc);
+        cc(1, 'NOTA CSAT — MÊS', F.fmtN(tot.nota, 2), 'meta ' + F.fmtN(M.csat, 2) + (tot.nota >= M.csat ? ' ✓' : ' ✗'), corMeta(tot.nota, M.csat));
+        cc(2, 'PESQUISAS — ' + ano, ya ? F.fmtN(ya.pesq) : 'n/d', 'acumulado');
+        cc(3, 'NOTA CSAT — ' + ano, ya ? F.fmtN(ya.nota, 2) : 'n/d', ya ? 'meta ' + F.fmtN(M.csat, 2) + (ya.nota >= M.csat ? ' ✓' : ' ✗') : '', ya ? corMeta(ya.nota, M.csat) : C.muted);
+        cc(4, 'CORDIALIDADE — MÊS', cv(tot), 'n/d = sem detalhe');
+        cc(5, 'RESOLUTIV. — MÊS', rv(dC), dC && F.isNum(dC.resol) ? dC.rN + ' pesq. det.' : 'sem detalhe');
+        cc(6, 'CORDIAL. — ' + ano, cv(ya), 'acumulado');
+        cc(7, 'RESOLUTIV. — ' + ano, rv(dA), dA && F.isNum(dA.resol) ? dA.rN + ' pesq. det.' : 'sem detalhe');
+        const wide = true, W = 12.53, wPosto = 1.75, wAc = 0.68, rh = Math.min(0.28, 3.88 / (linhas.length + 1)), fs = rh < 0.26 ? 8 : 9;
+        const hc = (t, o2) => { const h = HDR(t, fs); return { text: h.text, options: Object.assign({}, h.options, o2) }; };
+        const r1 = [hc('Posto', { rowspan: 2 })], r2 = [];
+        for (let i = i0; i < i1; i++) { r1.push(hc(MC[i], { colspan: 2 })); r2.push(hc('Pesq.'), hc('Nota')); }
+        if (wide) { r1.push(hc('Acumulado ' + ano, { colspan: 2 })); r2.push(hc('Pesq.'), hc('Nota')); }
+        const fq = z => z ? '#FDECEC' : null;
+        const cn = (v, fill, o2) => { const ok = F.isNum(v), baixa = ok && v < M.csat; return CEL(ok ? F.fmtN(v, 2) : '—', Object.assign({ fill: baixa ? 'FDECEC' : fill, fs, cor: baixa ? C.red : (ok ? C.text : C.grey), b: baixa }, o2)); };
+        const rows = [r1, r2];
+        linhas.forEach((l, i) => { const fill = zebra(i), c2 = (t, o2) => CEL(t, Object.assign({ fill, fs }, o2)), r = [c2(F.nomePosto(l.posto), { al: 'left', b: true })];
+          for (let k = i0; k < i1; k++) { const z = l.pm[mm(k)]; r.push(c2(z ? F.fmtN(z.pesq) : '—', { cor: z ? C.text : C.grey }), cn(z ? z.nota : null, fill)); }
+          if (wide) r.push(c2(l.pa ? F.fmtN(l.pa) : '—', { b: true, fill: 'E6EEF8' }), cn(l.pa ? l.na : null, 'E6EEF8', { b: true }));
+          rows.push(r); });
+        { const ct = (t, o2) => CEL(t, Object.assign({ fill: FILL_TOT, fs, b: true }, o2)), r = [ct('TOTAL DA SUPERVISÃO', { al: 'left' })];
+          for (let k = i0; k < i1; k++) { const z = totM[mm(k)]; r.push(ct(z ? F.fmtN(z.pesq) : '—'), ct(z ? F.fmtN(z.soma / z.pesq, 2) : '—')); }
+          if (wide) r.push(ct(ya ? F.fmtN(ya.pesq) : '—'), ct(ya ? F.fmtN(ya.nota, 2) : '—'));
+          rows.push(r); }
+        const mw = (W - wPosto - 2 * wAc) / (i1 - i0) / 2; const cws = [wPosto]; for (let k = 0; k < (i1 - i0) * 2; k++) cws.push(mw); if (wide) { cws.push(wAc); cws.push(wAc); }
+        s.addTable(rows, { x: 0.4, y: 2.28, w: W, colW: cws, rowH: [0.25, 0.25].concat(rows.slice(2).map(() => rh)), margin: [1, 2, 1, 2], border: { type: 'solid', color: C.line, pt: 0.5 }, valign: 'middle' });
+        s.addText('"—" = posto sem pesquisa no mês (nunca nota zero). Nota acumulada = média ponderada pelo nº de pesquisas. Destaque em vermelho = nota abaixo da meta ' + F.fmtN(M.csat, 2) + '. Meses posteriores à competência aparecem como "—".', { x: 0.4, y: 6.76, w: W, h: 0.24, fontFace: PDCA_FONT, fontSize: 8, italic: true, color: C.muted, valign: 'middle', fit: 'shrink' });
+      }); });
     // (slide 'CSAT — Desempenho por posto e supervisor' removido da geração por decisão da gestão)
   }
 
